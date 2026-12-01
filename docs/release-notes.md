@@ -1,4 +1,4 @@
-## VDS-to-Dashboard 2.1.0
+## VDS-to-Dashboard 2.0.1 (version 2.0 update)
 
 **AI results page (IRIV Edge AI).** A new menu entry, also opened from the AI findings
 tile on Home. It shows whether the AI advisor is really working (last check time; a red

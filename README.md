@@ -1,4 +1,4 @@
-# VDS-to-Dashboard 2.1
+# VDS-to-Dashboard 2.0
 
 *Plug-and-play vibration monitoring and diagnostics for the Wilcoxon VDS130.*
 
@@ -9,7 +9,7 @@
 [Container package](https://github.com/dineshpalsingh1989/VDS-to-Dashboard/pkgs/container/wilcoxon-vds) ·
 [Source ZIP](https://github.com/dineshpalsingh1989/VDS-to-Dashboard/archive/refs/heads/main.zip) ·
 **[Try the live demo →](https://dineshpalsingh1989.github.io/VDS-to-Dashboard/)** ·
-**Version 2.1** ([new: AI results page](#new-in-21-see-what-the-ai-is-doing), [what's different from 1.x](#what-is-different-from-1x), [release notes](docs/release-notes.md))
+**Version 2.0** ([new: AI results page](#new-in-20-see-what-the-ai-is-doing), [what's different from 1.x](#what-is-different-from-1x), [release notes](docs/release-notes.md))
 
 Connect a VDS130 to your MQTT broker, allow it on the dashboard, and it starts
 running: live readings for every channel, trends, spectra and waveforms, alarms,
@@ -32,7 +32,7 @@ flowchart LR
     subgraph VDS["📦 Wilcoxon VDS130"]
         V["Reads 4 channels + speed<br/>RMS, peak, spectrum, waveform"]
     end
-    subgraph Brain["🧠 VDS-to-Dashboard 2.1 (the brain)"]
+    subgraph Brain["🧠 VDS-to-Dashboard 2.0 (the brain)"]
         I["Check every message"] --> DB[("SQLite<br/>history")]
         DB --> AL["🔔 Alarms +<br/>Health agents"]
         DB --> AN["📈 Analysis<br/>trend, spectrum, waveform"]
@@ -54,11 +54,11 @@ flowchart LR
    alarms, draws the analysis, and on an IRIV Edge AI learns the machine and explains
    changes in plain words. It only advises; it never controls the machine.
 
-## Everything 2.1 can do
+## Everything 2.0 can do
 
 ```mermaid
 mindmap
-  root((VDS-to-Dashboard 2.1))
+  root((VDS-to-Dashboard 2.0))
     Live
       Home card per channel
       Units, sensors, alarms count
@@ -112,7 +112,7 @@ mindmap
 | **AI (IRIV Edge AI)** | Learns each machine's normal, explains findings in plain words, learns from your feedback, Hailo AI HAT+ second opinion. The **AI results** page shows that the AI is working, every sensor's result, and why a sensor has no result yet. |
 | **Install and update** | One-line install on 64-bit Linux, one-command update that keeps your data. |
 
-### New in 2.1: see what the AI is doing
+### New in 2.0: see what the AI is doing
 
 On an IRIV Edge AI, a new **AI results** page (menu, or click the **AI findings** tile
 on Home) answers three questions at a glance:
@@ -132,7 +132,7 @@ on Home) answers three questions at a glance:
 
 ### What is different from 1.x
 
-| | 1.x | **2.x** |
+| | 1.x | **2.0** |
 | --- | --- | --- |
 | **Look** | Light grey menu and top bar | Dark top bar and menu, teal accent, rounder cards |
 | **Version shown** | Not shown | Version badge in the top bar |
@@ -161,7 +161,7 @@ Update an existing install with `bash scripts/update.sh` (or run the one-line in
 
 ## Contents
 
-- [How it connects](#how-it-connects-from-vibration-to-the-brain) · [Everything 2.1 can do](#everything-21-can-do)
+- [How it connects](#how-it-connects-from-vibration-to-the-brain) · [Everything 2.0 can do](#everything-20-can-do)
 - [Quick start](#quick-start) · [Update](#update-in-one-command) · [Connect a VDS130](#connect-a-vds130-plug-and-play)
 - [What you get](#what-you-get) · [AI on the IRIV Edge AI](#ai-on-the-cytron-iriv-edge-ai) · [How it works](#how-it-works)
 - [Data and storage](#data-and-storage) · [Settings reference](#settings-reference) · [Development](#development)
@@ -175,7 +175,7 @@ Edge AI), paste this one line:
 curl -fsSL https://raw.githubusercontent.com/dineshpalsingh1989/VDS-to-Dashboard/main/scripts/install.sh | bash
 ```
 
-It installs Docker if needed, downloads the latest release (2.1) (checksum checked),
+It installs Docker if needed, downloads the latest release (2.0) (checksum checked),
 starts the dashboard with a new administrator password, and tells you where to log
 in. On an IRIV Edge AI it also installs the AI. Run the same line again to update.
 
