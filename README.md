@@ -2,13 +2,14 @@
 
 *Plug-and-play vibration monitoring and diagnostics for the Wilcoxon VDS130.*
 
-<p align="center"><img src="docs/images/v2-cartoon.svg" alt="Cartoon: a pump motor with a VDS130 sensor sends its vibration over MQTT to a smiling dashboard that says All good" width="720"></p>
+<p align="center"><img src="docs/images/v2-cartoon.svg" alt="Cartoon: sensors on a motor feel the vibration, the Wilcoxon VDS130 measures it and sends it over MQTT to the brain, VDS-to-Dashboard 2.0, which says All good" width="820"></p>
 
 [![GitHub checks](https://github.com/dineshpalsingh1989/VDS-to-Dashboard/actions/workflows/checks.yml/badge.svg)](https://github.com/dineshpalsingh1989/VDS-to-Dashboard/actions/workflows/checks.yml)
 [Download for Linux](https://github.com/dineshpalsingh1989/VDS-to-Dashboard/releases/latest) ·
 [Container package](https://github.com/dineshpalsingh1989/VDS-to-Dashboard/pkgs/container/wilcoxon-vds) ·
 [Source ZIP](https://github.com/dineshpalsingh1989/VDS-to-Dashboard/archive/refs/heads/main.zip) ·
-**[Try the live demo →](https://dineshpalsingh1989.github.io/VDS-to-Dashboard/)**
+**[Try the live demo →](https://dineshpalsingh1989.github.io/VDS-to-Dashboard/)** ·
+**Version 2.0** ([what's different](#what-is-different-from-1x), [release notes](docs/release-notes.md))
 
 Connect a VDS130 to your MQTT broker, allow it on the dashboard, and it starts
 running: live readings for every channel, trends, spectra and waveforms, alarms,
@@ -110,6 +111,20 @@ mindmap
 | **AI (IRIV Edge AI)** | Learns each machine's normal, explains findings in plain words, learns from your feedback, Hailo AI HAT+ second opinion. |
 | **Install and update** | One-line install on 64-bit Linux, one-command update that keeps your data. |
 
+### What is different from 1.x
+
+| | 1.x | **2.0** |
+| --- | --- | --- |
+| **Look** | Light grey menu and top bar | Dark top bar and menu, teal accent, rounder cards |
+| **Version shown** | Not shown | `v2.0.0` badge in the top bar |
+| **Open the analysis** | Only from a channel card on Home | Also the **Analyze** button in the top bar, from any page |
+| **Analysis page header** | Breadcrumb and channel name | Plus an **asset card**: machine, site, serial number, sensor position, live dot |
+| **Overall values** | Folded away, every channel marked live | Open by default, a **green or red dot** per channel shows if it is really live |
+| **Trend chart** | 220 px high | 360 px, with **Expand trend** to full screen (Esc to close) |
+| **Your data** | | Kept: database, recordings, backups, settings, AI learning. Nothing to migrate |
+
+Update an existing install with `bash scripts/update.sh` (or run the one-line installer again).
+
 ### New in 2.0
 
 - **New look.** Dark top bar and menu, a teal accent, rounder cards and the version
@@ -140,7 +155,7 @@ Edge AI), paste this one line:
 curl -fsSL https://raw.githubusercontent.com/dineshpalsingh1989/VDS-to-Dashboard/main/scripts/install.sh | bash
 ```
 
-It installs Docker if needed, downloads the latest release (checksum checked),
+It installs Docker if needed, downloads the latest release (2.0) (checksum checked),
 starts the dashboard with a new administrator password, and tells you where to log
 in. On an IRIV Edge AI it also installs the AI. Run the same line again to update.
 
