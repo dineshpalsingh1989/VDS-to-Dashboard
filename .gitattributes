@@ -1,6 +1,6 @@
 *.sh text eol=lf
 .env.example text eol=lf
-Dockerfile text eol=lf
+docker/Dockerfile text eol=lf
 *.yaml text eol=lf
 *.yml text eol=lf
 *.mjs text eol=lf
@@ -8,3 +8,5 @@ demo/*.html text eol=lf
 demo/*.css text eol=lf
 demo/vendor/** linguist-vendored=true -whitespace
 demo/snapshots.json linguist-generated=true
+*.service text eol=lf
+*.cmd text eol=crlf

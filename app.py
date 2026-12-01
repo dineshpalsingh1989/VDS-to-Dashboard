@@ -32,13 +32,19 @@ import tempfile
 import hmac
 from urllib.parse import urlsplit
 from flask import request, Response
-from runtime import atomic_json_write, normalize_event, validate_payload, decode_config, load_json_config
-from monitoring import assess_health
-from vds import normalize_packet, freshness, protocol_value
-from vds import signature, spectrum_xy
-from diagnostics import export_frame, history_figure
-import historian
-import workspace_views
+from vds_dashboard.runtime import atomic_json_write, normalize_event, validate_payload, decode_config, load_json_config
+from vds_dashboard.monitoring import assess_health, load_ai_findings
+from vds_dashboard.vds import normalize_packet, freshness, protocol_value
+from vds_dashboard.vds import signature, spectrum_xy
+from vds_dashboard.diagnostics import export_frame, history_figure
+from vds_dashboard.spectrum_view import spectrum_figure
+from vds_dashboard import historian
+from vds_dashboard import workspace_views
+from vds_dashboard import ai_views
+from vds_dashboard import ai_channel
+from vds_dashboard import devices_view
+from vds_dashboard import storage_view
+from vds_dashboard import history_view
 from contextlib import closing
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
@@ -701,9 +707,16 @@ def on_message(client, userdata, msg):
             raise ValueError('MQTT payload exceeds 8 MiB')
         packet = normalize_packet(json.loads(msg.payload.decode('utf-8')))
         gid, ch = packet['gateway_id'], packet['channel']
+        conn = get_db_connection()
+        status = historian.device_status(conn, gid)
+        if status != 'allowed' and historian.approval_required():
+            # A new VDS waits on the VDS130 page; nothing it sends is stored or shown until it is allowed.
+            if status != 'blocked':
+                historian.note_pending_device(conn, gid, packet)
+                conn.commit()
+            return
         with job_lock:
             recording = gid in active_jobs and active_jobs[gid]['end_time'] > datetime.now()
-        conn = get_db_connection()
         state = historian.store_packet(conn, packet, recording)
         conn.commit()
         # Publish to readers only after the durable transaction succeeds.
@@ -987,6 +1000,11 @@ app = Dash(__name__,
             assets_folder='assets') 
 
 app.title = "VDS-to-Dashboard"
+try:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION"), encoding="utf-8") as _f:
+        APP_VERSION = _f.read().strip()
+except OSError:
+    APP_VERSION = ""
 
 @app.server.get('/healthz')
 def healthcheck():
@@ -1020,7 +1038,7 @@ def protect_dashboard():
                     'handle_graph_modal', 'pop_hist_gateways', 'pop_hist_metrics', 'load_history',
                     'download_history', 'update_system_info', 'update_time_display', 'update_mqtt_bar',
                     'update_modbus_tbl', 'update_opc_tree', 'toggle_sidebar', 'save_accordion_state',
-                    'disable_ch', 'toggle_time_inputs'} | workspace_views.READ_CALLBACKS
+                    'disable_ch', 'toggle_time_inputs', 'render_modal_graph', 'sidebar_user', 'nav_settings'} | workspace_views.READ_CALLBACKS | ai_views.READ_CALLBACKS | ai_channel.READ_CALLBACKS | devices_view.READ_CALLBACKS | history_view.READ_CALLBACKS
         status_poll = name == 'toggle_opc_status' and all(item == 'system_info_interval.n_intervals' for item in (request.get_json(silent=True) or {}).get('changedPropIds', []))
         if viewer and not admin and name not in readonly and not status_poll:
             return Response('Administrator access required for this action', 403)
@@ -1058,8 +1076,9 @@ def download_data_file(filename):
     snapshot.seek(0)
     return send_file(snapshot, mimetype='application/x-sqlite3', as_attachment=True, download_name=filename)
 
-def create_channel_box(channel_id, gateway_id, data, device_config):
+def create_channel_box(channel_id, gateway_id, data, device_config, ai_badges=None):
     ch = str(channel_id)
+    ai_badges = ai_badges or {}
     base_3d = {"height": "100%", "backgroundColor": "#ffffff", "borderRadius": "8px", "boxShadow": "0 4px 12px rgba(0,0,0,0.1)", "border": "none"}
     active_style = {**base_3d, "borderTop": "4px solid #198754"}
     inactive_style = {**base_3d, "borderTop": "4px solid #dc3545"}
@@ -1132,20 +1151,44 @@ def create_channel_box(channel_id, gateway_id, data, device_config):
         label_input_div
     ], style={"backgroundColor": "#f8f9fa","borderBottom": "1px solid #dee2e6", "padding": "0.75rem 1rem"})
 
+    quality = freshness(data or {})["status"]
+    metrics_now = (data or {}).get('metrics') or {}
+    metadata_now = (data or {}).get('metadata') or {}
+
+    def reading(metric):
+        """Value with unit; detection and filter in the tooltip."""
+        if metric not in metrics_now:
+            return "—", "Not received"
+        settings = metadata_now.get(metric, {})
+        return (f"{metrics_now[metric]:.4g} {settings.get('unit') or ''}".strip(),
+                " · ".join(str(settings.get(key)) for key in ('detection', 'filter') if settings.get(key)))
+
+    velocity, velocity_detail = reading("Velocity")
+    tiles = []
+    for metric, label in (("Acceleration", "Acceleration"), ("Displacement", "Displacement"), ("Crest Factor", "Crest factor"),
+                          ("True Peak", "True peak"), ("Std Deviation", "Std deviation")):
+        if metric not in metrics_now:
+            continue  # only show readings this VDS actually sends
+        value, detail = reading(metric)
+        tiles.append(html.Div([html.Span(label, className="metric-label"), html.Span(value, className="metric-value", title=detail)],
+                              className="metric-tile"))
+    severity_text = {"alert": "Alert", "warning": "Warning"}.get(severity)
+    tone = (severity if severity_text else quality).replace(" ", "-")
+    status = html.Span(severity_text or quality.capitalize(), className=f"status-pill status-{tone}")
     card_body_content = [
-        html.P([html.Strong("Sensor type: "), html.Span((data or {}).get("sensor_type") or "Not reported")]),
-        html.P([html.Strong("Sensitivity: "), html.Span(sens)]),
-        html.P([html.Strong("Acceleration: "), html.Span(accel)]),
-        html.P([html.Strong("Velocity: "), html.Span(vel)]),
-        html.P([html.Strong("Displacement: "), html.Span(disp)]),
-        html.P([html.Strong("Crest Factor: "), html.Span(crest)]),
-        html.P([html.Strong("True Peak: "), html.Span(peak)]),
-        html.P([html.Strong("Std Deviation: "), html.Span(stddev)]),
-        html.P([html.Strong("Quality: "), html.Span(freshness(data or {})["status"])]),
-        html.P([html.Strong("Timestamp: "), html.Span(ts)], className="mt-3 small text-muted"),
+        html.Div([
+            html.Div([html.Span("Velocity", className="metric-label"),
+                      html.Div([html.Span(velocity.split(" ")[0], className="hero-value"),
+                                html.Span(" ".join(velocity.split(" ")[1:]), className="hero-unit")], title=velocity_detail)]),
+            html.Div([status, ai_badges.get((gateway_id, ch))], className="text-end")
+        ], className="hero-row"),
+        html.Div(tiles, className="metric-grid") if metrics_now else html.Div("No measurements received yet.", className="text-muted small my-3"),
+        html.Div([html.Span([html.Strong("Sensor type: "), (data or {}).get("sensor_type") or "Not reported"]),
+                  html.Span([html.Strong("Sensitivity: "), sens])], className="sensor-meta"),
+        html.Div([html.I(className="far fa-clock me-1"), ts], className="sensor-time"),
         dbc.ButtonGroup([
-            html.Button("Waveform", id=wf_btn_id, className="btn btn-outline-primary btn-sm"),
-            html.Button("Spectrum", id=spec_btn_id, className="btn btn-outline-primary btn-sm")
+            html.Button([html.I(className="fas fa-wave-square me-1"), "Waveform"], id=wf_btn_id, className="btn btn-outline-primary btn-sm"),
+            html.Button([html.I(className="fas fa-chart-bar me-1"), "Spectrum"], id=spec_btn_id, className="btn btn-outline-primary btn-sm")
         ], className="w-100 mt-2")
     ]
 
@@ -1167,13 +1210,17 @@ def create_rpm_box(gateway_id, rpm_val, any_channel_active, device_config):
     val = f"{rpm_val:.1f}" if isinstance(rpm_val, (int, float)) else "---" 
     trend_check_id = {"type": "rpm-trend-check", "gateway": gateway_id}
     
-    return dbc.Col(dbc.Card([dbc.CardHeader([html.Span(style=led_style, className=led_class),html.Strong("RPM", style={"verticalAlign": "middle"}),dbc.Checkbox(id=trend_check_id, label="Trend", value=is_checked, className="float-end")], style={"backgroundColor": "#f8f9fa","borderBottom": "1px solid #dee2e6"}),dbc.CardBody(html.H4(val, className="text-center my-4 py-4"), style={"padding": "1rem"})], style=style), className="device-card-column")
+    return dbc.Col(dbc.Card([dbc.CardHeader([html.Span(style=led_style, className=led_class),html.Strong("RPM", style={"verticalAlign": "middle"}),dbc.Checkbox(id=trend_check_id, label="Trend", value=is_checked, className="float-end")], style={"backgroundColor": "#f8f9fa","borderBottom": "1px solid #dee2e6"}),dbc.CardBody([html.Div(val, className="hero-value text-center"), html.Div("RPM from the VDS speed sensor", className="text-muted small text-center")], style={"padding": "1.25rem 1rem"})], style={**style, "height": "auto"}), className="device-card-column rpm-column")
 
 header = dbc.Navbar(
     dbc.Container(
         [
             dbc.Button(html.I(className="fas fa-bars"), id="sidebar-toggle-btn", color="light", outline=True, n_clicks=0, className="me-2"),
-            html.A("VDS-to-Dashboard", href="#", style={"textDecoration": "none", "color": "white", "fontSize": "1.25rem"})
+            html.A([html.Span("V", className="brand-mark"), html.Span(["VDS-to-Dashboard", html.Small("VIBRATION ANALYTICS")])],
+                   href="/", className="dashboard-brand"),
+            html.Span("Machine condition monitoring", className="header-context"),
+            *([html.Span(f"v{APP_VERSION}", className="version-badge", title="Dashboard version")] if APP_VERSION else []),
+            html.A([html.I(className="fas fa-wave-square me-2"), "Analyze"], href="/diagnostics", className="header-analyze")
         ], fluid=True
     ), color="dark", dark=True, fixed="top" 
 )
@@ -1181,22 +1228,34 @@ header = dbc.Navbar(
 sidebar = html.Div([
     html.H4("Menu", className="text-white p-3"),
     dbc.Nav([
-        dbc.NavLink([html.I(className="fas fa-chart-line me-2"), "Dashboard"], href="/", active="exact", className="text-white"),
+        html.Div("Monitor", className="nav-section"),
+        dbc.NavLink([html.I(className="fas fa-home me-2"), "Home"], href="/", active="exact", className="text-white"),
         dbc.NavLink([html.I(className="fas fa-heartbeat me-2"), "Health Agents"], href="/health", active="exact", className="text-white"),
-        dbc.NavLink('Asset registry', href='/assets', active='exact', className='text-white'),
-        dbc.NavLink('Alarm management', href='/alarms', active='exact', className='text-white'),
-        dbc.NavLink('Vibration diagnostics', href='/diagnostics', active='exact', className='text-white'),
-        dbc.NavLink('Reports and backups', href='/reports', active='exact', className='text-white'),
-        dbc.NavLink([html.I(className="fas fa-server me-2"), "Device Info"], href="/device", active="exact", className="text-white"),
-        dbc.NavLink([html.I(className="fas fa-database me-2"), "Data Storage"], href="/data-storage", active="exact", className="text-white"),
-        dbc.NavLink([html.I(className="fas fa-search me-2"), "History Explorer"], href="/history", active="exact", className="text-white"), 
-        dbc.NavLink([html.I(className="fas fa-bug me-2"), "Debug Log"], href="/debug", active="exact", className="text-white"),
-        dbc.NavLink([html.I(className="fas fa-broadcast-tower me-2"), "MQTT Settings"], href="/mqtt", active="exact", className="text-white"),
-        dbc.NavLink([html.I(className="fas fa-network-wired me-2"), "Ethernet Settings"], href="/ethernet", active="exact", className="text-white"),
-        dbc.NavLink([html.I(className="fas fa-rss me-2"), "Modbus TCP"], href="/modbus", active="exact", className="text-white"),
-        dbc.NavLink([html.I(className="fas fa-project-diagram me-2"), "OPC UA Server"], href="/opcua", active="exact", className="text-white"), 
-    ], vertical=True, pills=True)
+        dbc.NavLink([html.I(className="fas fa-search me-2"), "History Explorer"], href="/history", active="exact", className="text-white"),
+        dbc.NavLink([html.I(className="fas fa-bell me-2"), "Alarm management"], href='/alarms', active='exact', className='text-white'),
+        html.Div("Setup", className="nav-section"),
+        dbc.NavLink([html.I(className="fas fa-microchip me-2"), "VDS130"], href='/assets', active='exact', className='text-white'),
+        dbc.NavLink([html.I(className="fas fa-file-alt me-2"), "Reports and backups"], href='/reports', active='exact', className='text-white'),
+        dbc.NavLink([html.I(className="fas fa-cog me-2"), "Settings"], id="nav-settings", href="/device", active="exact", className="text-white"),
+    ], vertical=True, pills=True),
+    html.Div(id="sidebar-user", className="sidebar-user"),
 ], id="sidebar", style={"position": "fixed", "top": 0, "left": 0, "bottom": 0, "width": "18rem", "padding": "1rem", "paddingTop": "4rem", "backgroundColor": "#343a40", "transition": "all 0.3s"})
+
+# Every service and system page sits under one Settings entry, with tabs along the top.
+SETTINGS_PAGES = (("/device", "fa-server", "Device"), ("/mqtt", "fa-broadcast-tower", "MQTT"),
+                  ("/ethernet", "fa-network-wired", "Ethernet"), ("/modbus", "fa-rss", "Modbus TCP"),
+                  ("/opcua", "fa-project-diagram", "OPC UA"), ("/data-storage", "fa-database", "Data storage"),
+                  ("/database", "fa-hdd", "Database & files"),
+                  ("/debug", "fa-bug", "Debug log"))
+
+
+def settings_page(pathname, body):
+    tabs = html.Nav([html.A([html.I(className=f"fas {icon} me-2"), label], href=path,
+                            className="settings-tab" + (" active" if path == pathname else ""),
+                            **({"aria-current": "page"} if path == pathname else {}))
+                     for path, icon, label in SETTINGS_PAGES], className="settings-tabs", **{"aria-label": "Settings"})
+    return html.Div([html.H3("Settings", className="settings-title"), tabs, html.Div(body, className="settings-body")])
+
 
 data_storage_layout = dcc.Loading(id="loading-data-storage", type="default", children=html.Div(id="data-storage-container"))
 
@@ -1429,7 +1488,14 @@ history_layout = html.Div([
     ]))
 ])
 
-system_info_panel = dbc.Card(dbc.CardBody(dbc.ListGroup([dbc.ListGroupItem([html.I(className="fas fa-barcode me-2"), html.Strong("Serial Number: "), html.Span(id="pi-serial")]),dbc.ListGroupItem([html.I(className="fas fa-clock me-2"), html.Strong("Date/Time: "), html.Span(id="pi-datetime")]),dbc.ListGroupItem([html.I(className="fas fa-hourglass-start me-2"), html.Strong("Uptime: "), html.Span(id="pi-uptime")]),dbc.ListGroupItem([html.I(className="fas fa-memory me-2"), html.Strong("Total Memory / Free: "), html.Span(id="pi-memory")]),dbc.ListGroupItem([html.I(className="fas fa-temperature-high me-2"), html.Strong("System Temperature: "), html.Span(id="pi-temp")]),dbc.ListGroupItem([html.I(className="fas fa-hdd me-2"), html.Strong("Storage Total / Free: "), html.Span(id="pi-disk")]),dbc.ListGroupItem([html.I(className="fas fa-microchip me-2"), html.Strong("CPU Load: "), html.Span(id="pi-cpuload")]),dbc.ListGroupItem([html.I(className="fas fa-network-wired me-2"), html.Strong("Connection IP: "), html.Span(id="pi-ip")])], flush=True, className="small"), style={"padding": "0.5rem"}), className="mb-4", style={"boxShadow": "0 4px 12px rgba(0,0,0,0.1)","border": "none","borderRadius": "8px"})
+system_info_panel = html.Div([
+    html.Div([html.I(className=f"fas {icon} tile-icon"), html.Div([html.Div(label, className="tile-label"), html.Div(html.Span(id=span_id), className="tile-value")])],
+             className="info-tile")
+    for icon, label, span_id in (("fa-barcode", "Serial number", "pi-serial"), ("fa-clock", "Date / time", "pi-datetime"),
+                                 ("fa-hourglass-half", "Uptime", "pi-uptime"), ("fa-memory", "Memory total / free", "pi-memory"),
+                                 ("fa-temperature-high", "Temperature", "pi-temp"), ("fa-hdd", "Storage total / free", "pi-disk"),
+                                 ("fa-microchip", "CPU load", "pi-cpuload"), ("fa-network-wired", "IP address", "pi-ip"))
+], className="info-strip mb-4")
 
 def create_datetime_settings_card():
     timezone_options, current_tz, ntp_on = get_system_time_settings()
@@ -1452,16 +1518,22 @@ def create_datetime_settings_card():
         ])
     ], style={"boxShadow": "0 4px 12px rgba(0,0,0,0.1)", "border": "none", "borderRadius": "8px"})
 
-dashboard_layout = html.Div([dbc.Row(dbc.Col(system_info_panel)), html.Div(id="device-dashboard-container")])
+dashboard_layout = html.Div([html.Div(id="device-dashboard-container"), history_view.analysis_overlay()])
 
 device_info_layout = html.Div([
-    dbc.Row(dbc.Col(html.H5("System Information")), className="mb-2 mt-4"),
+    dbc.Row(dbc.Col(html.H5("System Information")), className="mb-2 mt-2"),
+    system_info_panel,
     dbc.Row([dbc.Col(dbc.Card([dbc.CardHeader("Gateway Details"), dbc.CardBody([html.Div(id="device-info-list"), html.Hr(), html.P([html.Strong("MQTT Broker: "), html.Span(f"{BROKER}:{PORT}")]), html.P([html.Strong("MQTT Topic: "), html.Span(TOPIC)])])], style={"boxShadow": "0 4px 12px rgba(0,0,0,0.1)","border": "none","borderRadius": "8px"}), width=6)], className="mb-4"),
     dbc.Row([dbc.Col(create_datetime_settings_card(), width=6)])
 ])
 
 content = html.Div(id="page-content", style={"marginLeft": "18rem", "padding": "2rem 1rem", "paddingTop": "5rem", "transition": "all 0.3s"})
-graph_modal = dbc.Modal([dbc.ModalHeader(id="modal-header"),dbc.ModalBody([dcc.Graph(id="modal-graph", style={"height": "450px"}),html.Div(id="modal-peak-table-container", className="mt-3")]),dbc.ModalFooter(html.Button("Close", id="modal-close-btn", className="btn btn-primary ms-auto"))], id="graph-modal", is_open=False, size="xl")
+graph_modal = dbc.Modal([dbc.ModalHeader(id="modal-header"), dbc.ModalBody([
+    dcc.Store(id="modal-target"), html.Div(id="modal-ai"),
+    dcc.Graph(id="modal-graph", style={"height": "470px"}, config={"displaylogo": False}),
+    ai_views.spectrum_controls(),  # IRIV Edge AI only; hidden elsewhere
+    html.Div(id="modal-peak-table-container", className="mt-3")]),
+    dbc.ModalFooter(html.Button("Close", id="modal-close-btn", className="btn btn-primary ms-auto"))], id="graph-modal", is_open=False, size="xl")
 alarm_modal = dbc.Modal([dbc.ModalHeader(id="alarm-modal-header"),dbc.ModalBody(id="alarm-modal-body"),dbc.ModalFooter([dbc.Button("Cancel", id="alarm-modal-close-btn", color="secondary")])], id="alarm-modal", is_open=False)
 initial_device_config = load_data_from_db_on_startup()
 
@@ -1476,7 +1548,8 @@ app.layout = html.Div([
     dcc.ConfirmDialog(id='confirm-device-record-delete-dialog', message='Are you sure you want to delete ALL historical records and configuration for this device?'),
     dcc.Store(id='store-alarm-config-data'), dcc.Download(id="download-excel-component"),
     dcc.ConfirmDialog(id='confirm-restart-dialog', message='Are you sure you want to restart the application? This will apply all saved changes.'),
-    header, sidebar, content, graph_modal, alarm_modal, 
+    header, sidebar, content, graph_modal, alarm_modal, *ai_channel.modals(),
+    html.Div(id="modal-feedback-result", className="feedback-toast", role="status"),
     dcc.Interval(id='live-refresh', interval=2000, n_intervals=0),
     dcc.Store(id='live-update-trigger'),
     dcc.Interval(id="system_info_interval", interval=5000, n_intervals=0),
@@ -1488,9 +1561,43 @@ app.layout = html.Div([
 # CALLBACKS
 # =========================
 
-@app.callback(Output("live-update-trigger", "data"), Input("live-refresh", "n_intervals"))
-def refresh_live_data(message):
-    return {'type': 'data_update', 'sequence': message}
+@app.callback(Output("sidebar-user", "children"), Input("url", "pathname"))
+def sidebar_user(_path):
+    """Who is signed in, shown at the bottom of the menu."""
+    auth = request.authorization
+    if not os.environ.get('VDS_ADMIN_PASSWORD', ''):
+        name, role = "Local user", "Administrator (this computer only)"
+    elif auth and auth.username == os.environ.get('VDS_VIEWER_USER', 'viewer') and os.environ.get('VDS_VIEWER_PASSWORD'):
+        name, role = auth.username, "Viewer"
+    else:
+        name, role = (auth.username if auth else "admin"), "Administrator"
+    initials = "".join(part[0] for part in name.split()[:2]).upper() or "U"
+    return [html.Span(initials, className="user-avatar"),
+            html.Div([html.Div(name, className="user-name"), html.Div(role, className="user-role")], className="user-text")]
+
+
+@app.callback(Output("nav-settings", "active"), Input("url", "pathname"))
+def nav_settings(pathname):
+    """The Settings menu entry stays highlighted on every settings tab."""
+    return any(pathname == path for path, _icon, _label in SETTINGS_PAGES)
+
+
+@app.callback(Output("live-update-trigger", "data"), Input("live-refresh", "n_intervals"),
+              State("live-update-trigger", "data"))
+def refresh_live_data(message, previous):
+    """Redraw Home only when a VDS sent something new, the AI wrote new findings, or every 30 s
+    (so freshness turns to stale on time). Redrawing every card every 2 s kept the server busy."""
+    with data_lock:
+        devices = tuple(sorted((gid, device.get('timestamp_ms'), len(device.get('channels', {})))
+                               for gid, device in data_storage.items()))
+    try:
+        findings = os.path.getmtime(os.path.join(DATA_FOLDER, 'ai', 'findings.json'))
+    except OSError:
+        findings = None
+    signature = repr((devices, findings, int(time.time() // 30)))
+    if previous and previous.get('signature') == signature:
+        return no_update
+    return {'type': 'data_update', 'sequence': message, 'signature': signature}
 
 @app.callback(Output("page-content", "children"), Input("url", "pathname"))
 def display_page(pathname):
@@ -1499,15 +1606,15 @@ def display_page(pathname):
     if pathname in pages:
         return pages[pathname]()
     if pathname == '/health':
-        return html.Div([html.H3('Health Agents'), html.P('Live advisory checks for sensor freshness, connectivity, and storage.', className='text-muted'), html.Div(id='health-findings')])
-    if pathname == "/device": return device_info_layout
-    elif pathname == "/data-storage": return data_storage_layout
-    elif pathname == "/history": return history_layout
-    elif pathname == "/debug": return debug_layout
-    elif pathname == "/mqtt": return create_mqtt_layout()
-    elif pathname == "/ethernet": return ethernet_layout
-    elif pathname == "/modbus": return create_modbus_layout()
-    elif pathname == "/opcua": return create_opcua_layout() 
+        return html.Div([html.H3('Health Agents'), html.P('Live advisory checks for sensor freshness, connectivity, and storage.', className='text-muted'), html.Div(id='health-findings'),
+                         *([ai_views.health_section()] if historian.edge_ai_enabled() else [])])
+    settings = {"/device": lambda: device_info_layout, "/data-storage": lambda: data_storage_layout,
+                "/database": lambda: storage_view.page(DB_FILE, DATA_FOLDER, historian.edge_ai_enabled()),
+                "/debug": lambda: debug_layout, "/mqtt": create_mqtt_layout, "/ethernet": lambda: ethernet_layout,
+                "/modbus": create_modbus_layout, "/opcua": create_opcua_layout}
+    if pathname in settings:
+        return settings_page(pathname, settings[pathname]())
+    if pathname == "/history": return history_layout
     elif pathname == "/": return dashboard_layout
     return dashboard_layout
 
@@ -1525,7 +1632,7 @@ def update_health_agents(n):
     free = 100 - psutil.disk_usage(DATA_FOLDER).percent
     with closing(get_db_connection()) as conn:
         baselines = {(gid, ch): json.loads(body) for gid, ch, body in conn.execute('SELECT gateway_id,channel,snapshot FROM baselines')}
-    return [dbc.Alert([html.Strong(agent + ': '), message], color=color) for color, agent, message in assess_health(devices, status, free, baselines=baselines)]
+    return [dbc.Alert([html.Strong(agent + ': '), message], color=color) for color, agent, message in assess_health(devices, status, free, baselines=baselines) + (load_ai_findings(DATA_FOLDER) if historian.edge_ai_enabled() else [])]
 
 @app.callback(Output("debug-log-output", "children", allow_duplicate=True), Input("clear-log-btn", "n_clicks"), prevent_initial_call=True)
 def clear_debug_log(n_clicks):
@@ -1673,11 +1780,29 @@ def delete_job_data(n_clicks):
         log_to_web(f"❌ Error deleting job: {e}")
         return no_update
 
-@app.callback(Output("device-dashboard-container", "children"), [Input("live-update-trigger", "data"), Input("device-config-store", "data"), Input({"type": "metric-select-dd", "gateway": ALL, "channel": ALL}, "value"), State('store-accordion-state', 'data')])
+def overview_strip(storage, ai_badges):
+    """Plant overview: VDS units, live sensors, alarms and AI findings at a glance."""
+    channels = [c for device in storage.values() for c in device.get("channels", {}).values()]
+    live = sum(1 for c in channels if freshness(c)['status'] == 'fresh')
+    alarms = sum(1 for c in channels if c.get('alarm', {}).get('severity') in ('warning', 'alert'))
+    findings = sum(1 for badge in ai_badges.values() if badge is not None and 'ai-finding' in (badge.className or ''))
+    def tile(icon, label, value, tone=""):
+        return html.Div([html.I(className=f"fas {icon} tile-icon"), html.Div([html.Div(label, className="tile-label"), html.Div(value, className="tile-value")])],
+                        className=f"overview-tile {tone}")
+    tiles = [tile("fa-satellite-dish", "VDS units", str(len(storage))),
+             tile("fa-signal", "Sensors live", f"{live} / {len(channels)}", "tone-good" if channels and live == len(channels) else "tone-warn" if live else "tone-bad"),
+             tile("fa-bell", "Active alarms", str(alarms), "tone-bad" if alarms else "tone-good")]
+    if historian.edge_ai_enabled():
+        tiles.append(tile("fa-brain", "AI findings", str(findings), "tone-warn" if findings else "tone-good"))
+    return html.Div(tiles, className="overview-strip")
+
+@app.callback(Output("device-dashboard-container", "children"), [Input("live-update-trigger", "data"), Input("device-config-store", "data"), Input({"type": "metric-select-dd", "gateway": ALL, "channel": ALL}, "value"), Input('store-accordion-state', 'data')])  # Input: opening a unit shows its trends at once
 def update_dynamic_dashboard(trigger_data, device_config_store, metric_dd_values, active_accordion_item):
     with data_lock: storage_copy = copy.deepcopy(data_storage)
+    with closing(get_db_connection()) as banner_conn:
+        banner = devices_view.pending_banner(banner_conn)  # a new VDS is waiting for approval
     if not storage_copy:
-        return dbc.Alert([html.H5('Waiting for sensor data'), html.P('Connect your MQTT broker to discover devices and display live measurements.'), dbc.Button('Configure MQTT', href='/mqtt', color='primary')], color='light', className='border p-4')
+        return banner or dbc.Alert([html.H5('Waiting for sensor data'), html.P('Connect your MQTT broker to discover devices and display live measurements.'), dbc.Button('Configure MQTT', href='/mqtt', color='primary')], color='light', className='border p-4')
     if not device_config_store: device_config_store = {}
     
     metric_map = {}
@@ -1690,6 +1815,10 @@ def update_dynamic_dashboard(trigger_data, device_config_store, metric_dd_values
 
     accordion_items = []
     sorted_gateway_ids = sorted(storage_copy.keys())
+    ai_badges = {}
+    if historian.edge_ai_enabled():  # brain, AI setup gear and finding bell on every channel card
+        with closing(get_db_connection()) as ai_conn:
+            ai_badges = ai_channel.channel_tools(DATA_FOLDER, storage_copy, ai_conn)
     active_list = active_accordion_item if isinstance(active_accordion_item, list) else [active_accordion_item] if isinstance(active_accordion_item, str) else []
     
     with job_lock: active_job_map = copy.deepcopy(active_jobs)
@@ -1715,18 +1844,21 @@ def update_dynamic_dashboard(trigger_data, device_config_store, metric_dd_values
         item_id = f"item-{gateway_id}"
         is_open = item_id in active_list
         
+        online = sum(1 for c in device_data.get("channels", {}).values() if freshness(c)['status'] == 'fresh')
         core_header = dbc.Row([
-            dbc.Col(dbc.Row([dbc.Col(html.Span(f"Serial: {gateway_id}", style={"backgroundColor": "white", "color": "black", "border": "2px solid #007bff", "padding": "5px 10px", "borderRadius": "15px", "fontWeight": "bold", "marginRight": "15px", "boxShadow": "none", "fontSize": "0.9em"}), width="auto"), dbc.Col(html.Span([html.Span(f"Last Update: {last_seen_ts}", className="text-muted small"), rec_indicator]), width="auto")], align="center", className="g-2"), width=True),
+            dbc.Col(dbc.Row([dbc.Col(html.Span([html.I(className="fas fa-satellite-dish me-2"), f"{gateway_id}"], className="gateway-name"), width="auto"),
+                             dbc.Col(html.Span(f"{online}/4 channels live", className=f"status-pill status-{'fresh' if online else 'stale'}"), width="auto"),
+                             dbc.Col(html.Span([html.Span(f"Last update {last_seen_ts}", className="text-muted small"), rec_indicator]), width="auto")], align="center", className="g-2"), width=True),
             dbc.Col(dbc.Row([dbc.Col(dbc.Button(html.I(className="fas fa-trash-alt"), id={'type': 'delete-btn', 'gateway': gateway_id}, color="danger", outline=True, size="sm"), width="auto")], align="center", className="g-2"), width="auto", className="ms-auto d-flex align-items-center")
         ], justify="start", align="center", className="w-100")
         
-        styled_header = html.Div(core_header, className="accordion-header-fresh" if is_fresh else "", style={'border': '1px solid #B0E0FF', 'borderRadius': '8px', 'padding': '10px', 'backgroundColor': 'white', 'margin': '5px 0', 'boxShadow': '0 0 8px rgba(176, 224, 255, 0.6)', 'width': '100%', 'display': 'flex', 'alignItems': 'center'})
+        styled_header = html.Div(core_header, className="gateway-header" + (" accordion-header-fresh" if is_fresh else ""))
         
         device_boxes_row = []; any_active = False
         for ch in ['1', '2', '3', '4']:
             ch_data = device_data.get("channels", {}).get(ch)
             if ch_data and freshness(ch_data)['status'] == 'fresh': any_active = True
-            device_boxes_row.append(create_channel_box(ch, gateway_id, ch_data, device_config))
+            device_boxes_row.append(create_channel_box(ch, gateway_id, ch_data, device_config, ai_badges))
         device_boxes_row.append(create_rpm_box(gateway_id, device_data.get("rpm", 0), any_active, device_config))
         
         graph_content = []
@@ -1761,7 +1893,7 @@ def update_dynamic_dashboard(trigger_data, device_config_store, metric_dd_values
         
         accordion_items.append(dbc.AccordionItem(children=html.Div([dbc.Row(device_boxes_row, className="device-card-grid my-2"), html.Div(graph_content)]), title=styled_header, item_id=f"item-{gateway_id}"))
     
-    return dbc.Accordion(accordion_items, id="device-accordion", active_item=active_accordion_item, always_open=True, flush=True)
+    return [banner, overview_strip(storage_copy, ai_badges), dbc.Accordion(accordion_items, id="device-accordion", active_item=active_accordion_item, always_open=True, flush=True)]
 
 @app.callback(Output('store-accordion-state', 'data'),Input('device-accordion', 'active_item'),prevent_initial_call=True)
 def save_accordion_state(active_item): return active_item
@@ -1790,45 +1922,49 @@ def update_device_info(trigger_data):
         items.append(dbc.ListGroupItem([dbc.Badge("Offline" if is_stale else "Online", color="danger" if is_stale else "success", className="me-2"), f"Serial: {gid} (Last Seen: {last})"], className="d-flex justify-content-between align-items-center"))
     return dbc.ListGroup(items, flush=True)
 
-@app.callback([Output("graph-modal", "is_open"), Output("modal-header", "children"), Output("modal-graph", "figure"), Output("modal-peak-table-container", "children")], [Input({"type": "ch-wf-btn", "gateway": ALL, "channel": ALL}, "n_clicks_timestamp"), Input({"type": "ch-spec-btn", "gateway": ALL, "channel": ALL}, "n_clicks_timestamp"), Input("modal-close-btn", "n_clicks_timestamp")], [State({"type": "ch-wf-btn", "gateway": ALL, "channel": ALL}, "id"), State({"type": "ch-spec-btn", "gateway": ALL, "channel": ALL}, "id")], prevent_initial_call=True)
-def handle_graph_modal(wf_ts, spec_ts, close_ts, wf_ids, spec_ids):
-    if not ctx.triggered or ctx.triggered[0]['value'] is None: return [no_update]*4
-    wf_c = [t or 0 for t in wf_ts]; spec_c = [t or 0 for t in spec_ts]; close_c = close_ts or 0
-    max_wf = max(wf_c, default=0); max_spec = max(spec_c, default=0); max_open = max(max_wf, max_spec)
-    if close_c > max_open: return [False, no_update, no_update, no_update]
-    
+
+@app.callback([Output("modal-graph", "figure"), Output("modal-peak-table-container", "children"), Output("modal-info", "children"), Output("modal-ai", "children"), Output("modal-bearing-list", "children")], [Input("modal-target", "data"), Input("modal-bearing", "value"), Input("modal-families", "value"), Input("modal-harmonics", "value"), Input("modal-scale", "value")], prevent_initial_call=True)
+def render_modal_graph(target, bearing, families, harmonics, scale):
+    """Waveform, or spectrum with fault frequency lines, peak matches and the AI finding (IRIV Edge AI)."""
+    empty = [go.Figure(), html.Div(), None, None, no_update]
+    if not target:
+        return empty
+    gid, ch = target["gid"], target["ch"]
+    with data_lock:
+        d_data = copy.deepcopy(data_storage.get(gid, {}))
+    c_data = d_data.get("channels", {}).get(ch)
+    if not c_data:
+        return [go.Figure().update_layout(title="No data found")] + empty[1:]
+    ts = c_data.get("timestamp", "N/A")
+    if target["type"] == 'wf':
+        y = np.array(c_data.get("waveform_data", [])); fs = c_data.get("waveform_context", {}).get("sampling_freq")
+        if y.size == 0 or not fs:
+            return [go.Figure().update_layout(title="No validated waveform")] + empty[1:]
+        fig = go.Figure(go.Scatter(x=np.arange(y.size) / fs, y=y.tolist(), mode='lines', line=dict(color="#1f3b73", width=1.1)))
+        fig.update_layout(template="plotly_white", title=f"Waveform ({ts})", xaxis_title="Time (s)", yaxis_title="Published waveform (sensor units)", height=470)
+        return [fig] + empty[1:]
     try:
-        if max_wf > max_spec: idx = wf_c.index(max_wf); cid = wf_ids[idx]; gtype = 'wf'
-        else: idx = spec_c.index(max_spec); cid = spec_ids[idx]; gtype = 'spec'
-        gid = cid['gateway']; ch = cid['channel']
-        
-        with data_lock:
-            d_data = copy.deepcopy(data_storage.get(gid, {}))
-            c_data = d_data.get("channels", {}).get(ch)
-            rpm = d_data.get("rpm", 0)
-            if not c_data: return [True, "Error", go.Figure().update_layout(title="No data found"), html.Div()]
-            
-            ts = c_data.get("timestamp", "N/A")
-            if gtype == 'wf':
-                y = np.array(c_data.get("waveform_data", [])); fs = c_data.get("waveform_context", {}).get("sampling_freq")
-                if y.size == 0 or not fs: return [True, "No validated waveform", go.Figure(), html.Div()]
-                x = np.arange(y.size) / fs
-                fig = go.Figure(data=go.Scatter(x=x, y=y.tolist(), mode='lines')).update_layout(title=f"Waveform ({ts})", xaxis_title="Time (s)", yaxis_title="Published waveform (sensor units)")
-                return [True, f"Waveform - {gid} CH{ch}", fig, html.Div()]
-            else:
-                snapshot = dict(c_data.get("spectrum_context", {}), spectrum_data=c_data.get("spectrum_data", []))
-                x, y = spectrum_xy(snapshot)
-                if y.size == 0: return [True, "No Spectrum Data", go.Figure(), html.Div()]
-                fig = go.Figure(data=go.Scatter(x=x, y=y.tolist(), mode='lines')).update_layout(title=f"Spectrum ({ts})", xaxis_title="Hz", yaxis_title="Amp")
-                peaks, _ = find_peaks(y, height=PEAK_HEIGHT_THRESHOLD)
-                ptable = html.Div()
-                if len(peaks)>0:
-                    fig.add_trace(go.Scatter(x=x[peaks], y=y[peaks], mode='markers', marker=dict(color='red', size=8, symbol='x'), name='Peaks'))
-                    rows = [html.Tr([html.Td(f"{x[p]:.2f}"), html.Td(f"{y[p]:.4f}")]) for p in peaks]
-                    ptable = dbc.Table([html.Thead(html.Tr([html.Th("Freq"), html.Th("Amp")])), html.Tbody(rows)], bordered=True, size='sm')
-                if rpm and rpm > 0: fig.add_vline(x=rpm/60, line_dash="dash", line_color="red", annotation_text="1x RPM")
-                return [True, f"Spectrum - {gid} CH{ch}", fig, ptable]
-    except Exception: return [True, "Error", go.Figure(), html.Div()]
+        x, y = spectrum_xy(dict(c_data.get("spectrum_context", {}), spectrum_data=c_data.get("spectrum_data", [])))
+    except ValueError:
+        return [go.Figure().update_layout(title="No spectrum data")] + empty[1:]
+    # This channel's own speed first: one VDS can serve machines that run at different speeds.
+    live_rpm = c_data.get("rpm") or d_data.get("rpm")
+    if not historian.edge_ai_enabled():
+        fig, rows = spectrum_figure(x, y, f"Spectrum ({ts})", rpm=live_rpm if live_rpm and live_rpm > 0 else None)
+        return [fig, ai_views.peak_table(rows), None, None, no_update]
+    with closing(get_db_connection()) as conn:
+        info, settings = ai_views.machine_info(conn, gid, ch, bearing or "")
+        names = ai_views.designations(ai_views.library(conn))
+    rpm, where = ai_views.resolve_rpm(settings, live_rpm)
+    title = f"Spectrum ({ts})" + (f" · {rpm:.0f} RPM" if rpm else "")
+    fig, rows = spectrum_figure(x, y, title, rpm, info, families or [], harmonics or 3, scale == "log")
+    notes = [f"Speed: {rpm:.0f} RPM ({where})." if rpm else "No speed known: set a fixed speed in the asset registry to draw running-speed and bearing lines."]
+    if bearing and info.get("bearing_orders"):
+        notes.append("Bearing " + ai_views.bearing_summary(info["bearing_orders"], rpm) + ".")
+    elif bearing:
+        notes.append(f"Bearing {bearing} is not in the library; add it in the asset registry.")
+    return [fig, ai_views.peak_table(rows), " ".join(notes), ai_views.finding_box(DATA_FOLDER, gid, ch),
+            [html.Option(value=name) for name in names]]
 
 @app.callback(Output('device-config-store', 'data'), [Input({"type": "ch-trend-check", "gateway": ALL, "channel": ALL}, "value"), Input({"type": "rpm-trend-check", "gateway": ALL}, "value")], [State('device-config-store', 'data')], prevent_initial_call=True)
 def save_trend_check_state(ch_v, rpm_v, store):
@@ -2195,6 +2331,22 @@ def get_live_snapshot():
         return copy.deepcopy(data_storage)
 
 
+def get_device_overview():
+    """Each VDS with its channels' timing fields only (no spectra), for the VDS130 page."""
+    with data_lock:
+        return {gid: {'last_seen': device.get('last_seen'),
+                      'channels': {ch: {k: v for k, v in channel.items() if isinstance(v, (str, int, float, type(None)))}
+                                   for ch, channel in device.get('channels', {}).items()}}
+                for gid, device in data_storage.items()}
+
+
+def get_live_channel(gid, ch):
+    """A copy of one channel's live data (copying every device took longer than drawing the plot)."""
+    with data_lock:
+        channel = data_storage.get(gid, {}).get('channels', {}).get(ch)
+        return copy.deepcopy(channel) if channel else None
+
+
 def apply_asset_settings(gid, ch, settings):
     with data_lock:
         channel = data_storage.get(gid, {}).get('channels', {}).get(ch)
@@ -2207,6 +2359,10 @@ def apply_asset_settings(gid, ch, settings):
 
 
 workspace_views.register(app, get_db_connection, get_live_snapshot, apply_asset_settings)
+ai_views.register(app, get_db_connection, DATA_FOLDER)
+ai_channel.register(app, get_db_connection, lambda: DATA_FOLDER, get_live_snapshot)
+devices_view.register(app, get_db_connection, get_device_overview)
+history_view.register(app, get_db_connection, DATA_FOLDER, get_live_channel)
 
 
 def maintenance_thread_func():

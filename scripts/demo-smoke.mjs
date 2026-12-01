@@ -23,10 +23,10 @@ try {
   browser=await openBrowser();
   const {call,evaluate,until}=browser;
   await call('Page.navigate',{url});
-  await until('document.body.dataset.demoReady === "/"');
-  assert.equal(await evaluate('document.querySelectorAll("#sidebar a").length'),14);
-  assert.equal(await evaluate('document.querySelector("nav.navbar").textContent.trim()'),'VDS-to-Dashboard');
-  assert((await evaluate('document.querySelector("#device-accordion").textContent')).includes('Std Deviation:'));
+  await until('document.body?.dataset.demoReady === "/"');
+  assert.equal(await evaluate('document.querySelectorAll("#sidebar a").length'),7);
+  assert.equal(await evaluate('document.querySelector("nav.navbar .dashboard-brand").textContent.trim()'),'VVDS-to-DashboardVIBRATION ANALYTICS');
+  assert((await evaluate('document.querySelector("#device-accordion").textContent')).includes('Std deviation'));
   assert.equal(await evaluate('getComputedStyle(document.querySelector("#sidebar")).width'),'288px');
   if(process.env.DEMO_SCREENSHOT) {
     const image=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});
@@ -38,15 +38,18 @@ try {
   await until(`Boolean(document.querySelector('[data-trend-channel="2"] .js-plotly-plot'))`);
   await evaluate(`const select=document.querySelector('[data-trend-channel="2"] select');select.value='Acceleration';select.dispatchEvent(new Event('change'))`);
   await until(`document.querySelector('[data-trend-channel="2"] .js-plotly-plot')?.layout?.title?.text === 'CH2 - Acceleration'`);
-  await evaluate(`Array.from(document.querySelectorAll('button')).find(el=>{try{return JSON.parse(el.id).type==='ch-wf-btn'}catch{return false}}).click()`);
-  await until('Boolean(document.querySelector("#demo-graph-modal .js-plotly-plot"))');
-  assert((await evaluate('document.querySelector("#demo-modal-title").textContent')).includes('Waveform'));
-  await evaluate('document.querySelector("#demo-graph-modal .btn-close").click()');
-  assert.equal(await evaluate('Boolean(document.querySelector("#demo-graph-modal"))'),false);
+  await evaluate(`Array.from(document.querySelectorAll('button')).find(el=>{try{const id=JSON.parse(el.id);return id.type==='ch-wf-btn'&&id.channel==='2'}catch{return false}}).click()`);
+  await until('document.body?.dataset.demoReady === "/diagnostics" && document.querySelector("#diag-view input[value=waveform]")?.checked');
+  await until('document.querySelector("#diag-plot .js-plotly-plot")?.layout?.title?.text === "Waveform"');
+  assert.equal(await evaluate('document.querySelector("#diag-axis input:checked")?.value'),'2');
+  await evaluate('document.querySelector("#diag-view input[value=spectrum]").click()');  // back to the default view
+  await evaluate(`document.querySelector('#diag-axis input[value="1"]').click()`);
+  await evaluate('location.hash="/"');
+  await until('document.body?.dataset.demoReady === "/"');
   const routes=['/health','/assets','/alarms','/diagnostics','/reports','/device','/data-storage','/history','/debug','/mqtt','/ethernet','/modbus','/opcua'];
   async function navigate(route) {
     await evaluate(`location.hash=${JSON.stringify(route)}`);
-    try { await until(`document.body.dataset.demoReady === ${JSON.stringify(route)}`); }
+    try { await until(`document.body?.dataset.demoReady === ${JSON.stringify(route)}`); }
     catch(error) { console.log("Browser errors:", browser.errors); throw error; }
   }
   for(const route of routes) {
@@ -60,25 +63,46 @@ try {
   for(const [route,id] of [['/assets','asset-save'],['/alarms','rule-save'],['/diagnostics','baseline-save'],['/modbus','modbus-add-btn'],['/opcua','opc-server-switch']]) {
     await navigate(route);assert(await evaluate(`document.getElementById(${JSON.stringify(id)}).disabled`),id+' must be disabled');
   }
+  await navigate('/mqtt');
+  assert(await evaluate('document.querySelector("#nav-settings").classList.contains("active")'),'Settings menu entry is active on its tabs');
+  await evaluate('document.querySelector(".settings-tab[href$=opcua]").click()');
+  await until('document.body?.dataset.demoReady === "/opcua" && document.querySelector(".settings-tab.active").textContent.includes("OPC UA")');
+  assert((await evaluate('document.querySelector("#pi-serial")?.id || ""'))==='', 'Device details are not on the OPC UA tab');
   await navigate('/diagnostics');
-  assert((await evaluate('document.querySelector("#diag-details").textContent')).includes('Dashboard'));
-  await evaluate('document.querySelector("#diag-channel").value="2";document.querySelector("#diag-channel").dispatchEvent(new Event("change"))');
-  await evaluate('document.querySelector("#diag-orders input").click()');
-  await until('document.querySelector("#diag-spectrum .js-plotly-plot")?.layout?.xaxis?.title?.text?.startsWith("Order")');
-  await until('document.querySelector("#diag-waveform .js-plotly-plot")?.data?.[0]?.y?.length > 0');
-  await evaluate('document.querySelector("#diag-rpm").value="1200";document.querySelector("#diag-rpm").dispatchEvent(new Event("change"))');
-  await until('document.querySelector("#diag-spectrum .js-plotly-plot")?.layout?.title?.text?.includes("1200")');
-  await evaluate('const captures=document.querySelector("#diag-capture");captures.value="0";captures.dispatchEvent(new Event("change"))');
-  await until('document.querySelector("#diag-capture").value === "0" && document.querySelector("#diag-peaks tbody tr")');
-  assert((await evaluate('document.querySelector("#diag-details").textContent')).includes('Manual override'));
-  await evaluate('document.querySelector("#diag-spectrum .js-plotly-plot").emit("plotly_click",{points:[{customdata:[24,1.2],y:.2}]})');
-  assert((await evaluate('document.querySelector("#diag-cursor").textContent')).includes('24.000 Hz'));
-  await until('document.querySelector("#diag-spectrum .js-plotly-plot").getBoundingClientRect().height >= 350');
+  await until('document.querySelector("#diag-trend .js-plotly-plot")?.data?.some(trace => trace.name === "Saved spectra")');
+  await until('document.querySelector("#diag-plot .js-plotly-plot")?.layout?.xaxis?.title?.text === "f [Hz + CPM]"');
+  await until('document.querySelector("#diag-plot .js-plotly-plot")?.data?.some(trace => trace.name === "Harmonics")');
+  await evaluate('const p=document.querySelector("#diag-trend .js-plotly-plot");p.emit("plotly_click",{points:[{x:p.data[0].x[2]}]})');
+  await until('document.querySelector("#diag-capture-info").textContent.includes("moment you clicked")');
+  await until('document.querySelector("#diag-trend .js-plotly-plot")?.layout?.shapes?.length === 1');
   if(process.env.DEMO_DIAGNOSTICS_SCREENSHOT) {
-    await wait(300);
-    const image=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});
+    // Lay the page out at screenshot size first, so Plotly redraws at that width.
+    await call('Emulation.setDeviceMetricsOverride',{width:1600,height:1150,deviceScaleFactor:1,mobile:false});
+    await evaluate('window.dispatchEvent(new Event("resize"))');
+    await wait(800);
+    const image=await call('Page.captureScreenshot',{format:'png'});
     await writeFile(process.env.DEMO_DIAGNOSTICS_SCREENSHOT,Buffer.from(image.data,'base64'));
+    await call('Emulation.clearDeviceMetricsOverride');
+    await evaluate('window.dispatchEvent(new Event("resize"))');
   }
+  await evaluate('const s=document.querySelector("#diag-speed");s.value="1800";s.dispatchEvent(new Event("change"))');
+  await until('document.querySelector("#diag-plot .js-plotly-plot")?.layout?.annotations?.[0]?.text?.includes("1800 CPM")');
+  await evaluate('document.querySelector("#diag-tree-tab input[value=measurements]").click()');
+  await until('document.querySelectorAll("#diag-measurements .tree-leaf").length > 1');
+  await evaluate('document.querySelectorAll("#diag-measurements .tree-leaf")[1].click()');
+  await until('document.querySelectorAll("#diag-measurements .tree-leaf")[1].classList.contains("active")');
+  await evaluate('document.querySelector("#diag-tree-tab input[value=assets]").click()');
+  await until('document.querySelector("#diag-tree-assets").style.display !== "none" && document.querySelector("#diag-measurements").style.display === "none"');
+  await evaluate('document.querySelectorAll("#diag-tree .tree-leaf")[1].click()');
+  await until('document.querySelectorAll("#diag-tree .tree-leaf")[1].classList.contains("active")');
+  await evaluate('document.querySelectorAll("#diag-tree .tree-leaf")[0].click()');
+  await evaluate('document.querySelector("#diag-quantity input[value=velocity]").click()');
+  await until('document.querySelector("#diag-plot .js-plotly-plot")?.layout?.yaxis?.title?.text?.startsWith("Velocity")');
+  await evaluate('document.querySelector("#diag-view input[value=waveform]").click()');
+  await until('document.querySelector("#diag-plot .js-plotly-plot")?.layout?.title?.text === "Waveform"');
+  await evaluate(`document.querySelector('#diag-axis input[value="2"]').click()`);
+  await until('document.querySelector("#diag-trend .js-plotly-plot")?.layout?.shapes?.length === 0');
+  await until('document.querySelector("#diag-plot .js-plotly-plot").getBoundingClientRect().height >= 290');
   await navigate('/assets');
   assert.equal(await evaluate('document.querySelector("#asset-direction").value'),'Vertical');
   await navigate('/history');

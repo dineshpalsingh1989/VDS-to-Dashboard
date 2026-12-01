@@ -29,10 +29,10 @@ os.environ.update(
 Path(os.environ["VDS_CONFIG_DIR"]).mkdir(parents=True)
 
 import app  # noqa: E402
-import historian  # noqa: E402
+from vds_dashboard import historian  # noqa: E402
 import numpy as np  # noqa: E402
 import plotly.graph_objects as go  # noqa: E402
-from diagnostics import spectrum_figure, waterfall_figure  # noqa: E402
+from vds_dashboard.diagnostics import spectrum_figure, waterfall_figure  # noqa: E402
 from plotly.utils import PlotlyJSONEncoder  # noqa: E402
 from waitress import create_server  # noqa: E402
 
@@ -40,6 +40,7 @@ gid = "VDS-DEMO-01"
 epoch = time.time()
 meta = {"unit": "mm/s", "filter": "10Hz-1kHz", "detection": "RMS"}
 with closing(app.get_db_connection()) as conn, conn:
+    historian.set_device_status(conn, gid, "allowed")  # approved on the VDS130 page
     for ch in ("1", "2", "3", "4"):
         historian.save_asset(conn, gid, ch, dict(
             site="Example plant / Utilities", machine="Cooling water pump P-103",

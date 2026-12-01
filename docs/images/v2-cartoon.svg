@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" role="img" aria-label="Cartoon: sensors on a motor feel the vibration, a Wilcoxon VDS130 measures it and sends it over MQTT to the brain, VDS-to-Dashboard 2.0, which says All good">
+  <title>VDS-to-Dashboard 2.0: from vibration to the brain</title>
+  <rect width="1000" height="400" rx="28" fill="#eef2f7"/>
+  <path d="M24 300 Q500 288 976 300" stroke="#94a3b8" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <g font-family="Segoe UI, sans-serif" font-weight="700" text-anchor="middle">
+
+  <!-- 1. motor with a face and two sensors -->
+  <g stroke="#0f172a" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="50" y="170" width="190" height="105" rx="24" fill="#5eead4"/>
+    <rect x="240" y="203" width="44" height="36" rx="9" fill="#cbd5e1"/>
+    <rect x="72" y="273" width="44" height="26" rx="6" fill="#64748b"/>
+    <rect x="175" y="273" width="44" height="26" rx="6" fill="#64748b"/>
+    <line x1="82" y1="190" x2="82" y2="255"/><line x1="106" y1="190" x2="106" y2="255"/>
+    <circle cx="165" cy="214" r="6" fill="#0f172a"/><circle cx="200" cy="214" r="6" fill="#0f172a"/>
+    <path d="M163 238 Q182 252 202 238" fill="none"/>
+    <rect x="128" y="146" width="22" height="26" rx="5" fill="#f59e0b"/>
+    <rect x="205" y="146" width="22" height="26" rx="5" fill="#f59e0b"/>
+  </g>
+  <!-- cables from sensors to the VDS130 -->
+  <g stroke="#334155" stroke-width="4" fill="none" stroke-linecap="round">
+    <path d="M139 146 C 139 100, 300 120, 345 175"/>
+    <path d="M216 146 C 216 118, 300 140, 345 195"/>
+  </g>
+  <g stroke="#0f8f86" stroke-width="4" fill="none" stroke-linecap="round">
+    <path d="M36 195 q-10 12 0 24"/><path d="M22 186 q-14 22 0 42"/>
+  </g>
+  <text x="145" y="335" font-size="17" fill="#0f172a">① Sensors feel</text>
+  <text x="145" y="356" font-size="17" fill="#0f172a">the vibration</text>
+
+  <!-- 2. Wilcoxon VDS130 box -->
+  <g stroke="#0f172a" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <line x1="420" y1="160" x2="420" y2="122"/>
+    <rect x="340" y="160" width="120" height="120" rx="14" fill="#cbd5e1"/>
+    <rect x="356" y="176" width="88" height="34" rx="6" fill="#0b1324"/>
+  </g>
+  <text x="400" y="199" font-size="14" fill="#5eead4">VDS130</text>
+  <circle cx="362" cy="232" r="6" fill="#22c55e"/><circle cx="386" cy="232" r="6" fill="#22c55e"/>
+  <circle cx="410" cy="232" r="6" fill="#22c55e"/><circle cx="434" cy="232" r="6" fill="#22c55e"/>
+  <text x="400" y="266" font-size="12" fill="#334155">CH1 CH2 CH3 CH4</text>
+  <g stroke="#3b82f6" stroke-width="5" fill="none" stroke-linecap="round">
+    <path d="M400 112 q20 -16 40 0"/><path d="M392 98 q28 -24 56 0" opacity=".55"/>
+  </g>
+  <text x="400" y="335" font-size="17" fill="#0f172a">② Wilcoxon VDS130</text>
+  <text x="400" y="356" font-size="17" fill="#0f172a">measures it</text>
+
+  <!-- 3. MQTT -->
+  <path d="M455 95 C 520 30, 600 30, 640 70" stroke="#3b82f6" stroke-width="4" stroke-dasharray="4 12" fill="none" stroke-linecap="round"/>
+  <path d="M640 70 C 670 100, 690 110, 715 120" stroke="#3b82f6" stroke-width="4" stroke-dasharray="4 12" fill="none" stroke-linecap="round"/>
+  <g stroke="#0f172a" stroke-width="4" stroke-linejoin="round">
+    <path d="M545 92 a22 22 0 0 1 8 -40 a30 30 0 0 1 56 -6 a22 22 0 0 1 22 46 z" fill="#dbeafe"/>
+  </g>
+  <text x="588" y="80" font-size="18" fill="#1d4ed8">MQTT</text>
+  <text x="588" y="335" font-size="17" fill="#0f172a">③ sends it</text>
+  <text x="588" y="356" font-size="17" fill="#0f172a">over MQTT</text>
+
+  <!-- 4. the brain: dashboard screen with a brain on top -->
+  <g stroke="#0f172a" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="700" y="130" width="250" height="150" rx="20" fill="#0b1324"/>
+    <rect x="716" y="146" width="218" height="104" rx="10" fill="#121c33" stroke="#334155" stroke-width="3"/>
+    <rect x="805" y="280" width="40" height="18" fill="#64748b"/>
+    <!-- brain -->
+    <path d="M790 132 C 770 132, 768 100, 788 96 C 786 74, 815 66, 825 80 C 835 66, 864 74, 862 96 C 882 100, 880 132, 860 132 Z" fill="#f9a8d4"/>
+    <path d="M825 82 L825 130 M800 104 q12 -6 18 4 M850 104 q-12 -6 -18 4" fill="none" stroke-width="3"/>
+  </g>
+  <polyline points="728,226 752,220 776,228 800,216 824,224 848,214 872,222 896,215 920,220" fill="none" stroke="#14b8a6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="800" cy="172" r="5" fill="#f8fafc"/><circle cx="850" cy="172" r="5" fill="#f8fafc"/>
+  <path d="M812 186 q13 10 26 0" stroke="#f8fafc" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <rect x="724" y="256" width="52" height="18" rx="9" fill="#14b8a633" stroke="#14b8a6" stroke-width="2"/>
+  <text x="750" y="270" font-size="12" fill="#5eead4">v2.0</text>
+  <!-- speech bubble -->
+  <rect x="860" y="30" width="126" height="46" rx="16" fill="#fff" stroke="#0f172a" stroke-width="4"/>
+  <path d="M884 76 l-8 18 l26 -18" fill="#fff" stroke="#0f172a" stroke-width="4" stroke-linejoin="round"/>
+  <text x="923" y="60" font-size="17" font-weight="800" fill="#0f766e">All good! ✓</text>
+  <text x="825" y="335" font-size="17" fill="#0f172a">④ The brain:</text>
+  <text x="825" y="356" font-size="17" fill="#0f766e">VDS-to-Dashboard 2.0</text>
+  </g>
+</svg>

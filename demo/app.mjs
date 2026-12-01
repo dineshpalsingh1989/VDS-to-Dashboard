@@ -5,9 +5,12 @@ const { bank, pages, shell } = await response.json();
 const $ = id => document.getElementById(id);
 const metrics = ['Velocity', 'Acceleration', 'Crest Factor', 'Displacement', 'True Peak', 'Std Deviation'];
 let channel = '1', modalFocus;
-let orders = false;
-let manualRpm = "", captureChoice = "live";
-let navigationVersion = 0, diagnosticVersion = 0;
+let navigationVersion = 0, historyVersion = 0;
+let historyMoment = null, historyView = 'spectrum', historyQuantity = 'acceleration', historySpeed = null;
+const historyTools = new Set(['harmonics', 'bearing', 'peaks']);
+const historyMetrics = new Set(['Acceleration', 'Velocity']);
+const chips = {Acceleration:['Acc RMS','#1f77b4'], Velocity:['Vel RMS','#ff7f0e'], 'True Peak':['0-P','#d62728'],
+  Displacement:['Disp','#9467bd'], 'Crest Factor':['CF','#8c564b'], 'Std Deviation':['Std dev','#e377c2']};
 const trends = new Set(['1']);
 const selectedMetrics = {};
 const main = $('page-content');
@@ -82,6 +85,10 @@ function readonly() {
     else control.disabled = true;
     control.title = 'Viewer preview — changes and service controls are disabled';
   });
+  // Settings tabs that the demo exported open as demo pages; the rest stay disabled below
+  main.querySelectorAll('a.settings-tab[href^="/"]').forEach(anchor => {
+    if (Object.hasOwn(pages, anchor.getAttribute('href'))) anchor.href = '#' + anchor.getAttribute('href');
+  });
   main.querySelectorAll('a[href^="/"]').forEach(anchor => {
     anchor.removeAttribute('href'); anchor.setAttribute('aria-disabled', 'true');
     anchor.classList.add('disabled'); anchor.title = 'Unavailable in the public viewer demo';
@@ -129,8 +136,11 @@ function setupDashboard() {
   main.querySelectorAll('button').forEach(button => {
     const id=pattern(button);
     if (id.type === 'ch-wf-btn' || id.type === 'ch-spec-btn') {
-      button.disabled=false;button.title='Inspect the sample capture';
-      button.addEventListener('click',()=>openModal(id.type==='ch-wf-btn'?'waveform':'spectrum',id.channel));
+      button.disabled=false;button.title='Open the analysis for this channel';
+      button.addEventListener('click',()=>{  // like the app: Spectrum or Waveform opens the full analysis, live first
+        channel=id.channel;historyView=id.type==='ch-wf-btn'?'waveform':'spectrum';historyMoment=null;
+        location.hash='/diagnostics';
+      });
     }
     if (button.classList.contains('accordion-button')) {
       button.disabled=false;button.removeAttribute('title');
@@ -172,19 +182,12 @@ async function openModal(type,ch) {
   dialog.querySelector('button').focus();
 }
 async function setupChannelPage(route) {
-  const prefix={'/assets':'asset','/alarms':'rule','/diagnostics':'diag'}[route];
+  const prefix={'/assets':'asset','/alarms':'rule'}[route];
   if(!prefix)return;
   options(prefix+'-channel',channelOptions(),channel);
-  $(prefix+'-channel').addEventListener('change',()=>{channel=$(prefix+'-channel').value;captureChoice='live';update();});
+  $(prefix+'-channel').addEventListener('change',()=>{channel=$(prefix+'-channel').value;update();});
   if(route==='/alarms') {
     options('rule-metric',metrics,'Velocity');$('rule-metric').addEventListener('change',update);
-  }
-  if(route==='/diagnostics') {
-    const input=document.querySelector('#diag-orders input');input.disabled=false;input.checked=orders;
-    input.addEventListener('change',()=>{orders=input.checked;update();});
-    const rpm=$('diag-rpm');rpm.readOnly=false;rpm.value=manualRpm;rpm.removeAttribute('title');
-    rpm.addEventListener('change',()=>{manualRpm=rpm.value;update();});
-    $('diag-capture').addEventListener('change',()=>{captureChoice=$('diag-capture').value;update();});
   }
   async function update() {
     const data=bank.channels[channel];
@@ -198,89 +201,176 @@ async function setupChannelPage(route) {
       $('rule-enabled').checked=channel==='1' && metric==='Velocity';
       $('rule-alert').value=channel==='1' && metric==='Velocity'?5:6;
     }
-    if(route==='/diagnostics') {
-      await renderDiagnostics(data);
-      await plot(document.querySelector('#diag-waterfall .demo-plot'),bank.figures[`waterfall:${channel}`]);
-    }
   }
   await update();
 }
-async function renderDiagnostics(data) {
-  const revision=++diagnosticVersion, navigation=navigationVersion;
-  const active=()=>revision===diagnosticVersion && navigation===navigationVersion;
-  const captures=data.captures;
-  options('diag-capture',[{label:'Live / latest sample',value:'live'},
-    ...captures.map((item,i)=>({label:new Date(item.timestamp_ms).toISOString(),value:String(i)})).reverse()],captureChoice);
-  const current=captures[captureChoice==='live'?captures.length-1:Number(captureChoice)];
-  const automatic=captureChoice==='live'?bank.rpm:current.rpm;
-  const speed=manualRpm===''?automatic:Number(manualRpm);
-  const validManual=manualRpm==='' || (Number.isFinite(speed) && speed>0);
-  const notices=[];
-  $('diag-cursor').textContent='Click a spectrum point to inspect frequency, amplitude, and order.';
-  const details=$('diag-details');details.replaceChildren();
-  for(const [kind,item] of [['Waveform',current.waveform],['Spectrum',current]]) {
-    const card=document.createElement('div');card.className='acquisition-card';
-    const title=document.createElement('h6');title.textContent=kind;card.append(title);
-    const dl=document.createElement('dl');card.append(dl);
-    const values={'Capture (UTC)':new Date(item.timestamp_ms).toISOString(),
-      'Amplitude':kind==='Spectrum'?'Device units':'Sensor units',
-      'Sampling rate':`${item.sampling_freq} Hz`,
-      'RPM':kind==='Spectrum'?(speed??'Unavailable'):(item.rpm??'Unavailable'),
-      'RPM source':kind==='Spectrum' && manualRpm!==''?'Manual override':kind==='Spectrum' && captureChoice==='live'?'Dashboard':'Capture'};
-    if(kind==='Spectrum')Object.assign(values,{'Frequency resolution':`${item.bandwidth/item.lines} Hz`,'Bandwidth':`${item.bandwidth} Hz`,'FFT window':item.window||'Unknown'});
-    for(const [key,value] of Object.entries(values)) {
-      const row=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');
-      dt.textContent=key;dd.textContent=String(value);row.append(dt,dd);dl.append(row);
-    }
-    details.append(card);
-  }
-  const wave=current.waveform;
-  await plot(document.querySelector('#diag-waveform .demo-plot'),{data:[{x:wave.waveform_data.map((_,i)=>i/wave.sampling_freq),y:wave.waveform_data,type:'scattergl',mode:'lines'}],layout:{template:'plotly_white',title:'Time waveform',xaxis:{title:{text:'Time (s)'}},yaxis:{title:{text:'Published waveform (sensor units)'}}}});
-  if(!active())return;
-  const graph=document.querySelector('#diag-spectrum .demo-plot');
-  const table=$('diag-peaks');table.replaceChildren();
-  if(!validManual || (orders && !(speed>0))) {
-    notices.push('Enter a finite, positive RPM for order analysis.');
-    await plot(graph,{data:[],layout:{title:'Spectrum unavailable'}});
-  } else {
-    const fig=clone(bank.figures[`diagnostics:${channel}:0`]);
-    fig.data=[current,data.baseline].map((item,index)=>{
-      const rpm=manualRpm===''?(index?item.rpm:speed):speed;
-      const hz=item.spectrum_data.map((_,i)=>i*item.bandwidth/item.lines);
-      return {name:index?'Baseline':'Current',mode:'lines',type:'scatter',line:index?{dash:'dot'}:{},
-        x:hz.map(v=>orders?v/(rpm/60):v),y:item.spectrum_data,
-        customdata:hz.map(v=>[v,rpm>0?v/(rpm/60):null]),
-        hovertemplate:'%{customdata[0]:.3f} Hz<br>%{y:.6g} device units<br>Order: %{customdata[1]:.3f}<extra>%{fullData.name}</extra>'};
+// ---------------------------------------------------------------- machine history (sample data)
+function syncLabels(selector) {  // the exported page keeps the highlight of the first render
+  main.querySelectorAll(`${selector} input`).forEach(input => input.nextElementSibling?.classList.toggle('active', input.checked));
+}
+function enableRadios(selector, value, onChange) {
+  main.querySelectorAll(`${selector} input`).forEach(input => {
+    input.disabled = false; input.removeAttribute('title');
+    input.checked = input.value === value;
+    input.addEventListener('change', () => {
+      if (input.checked) main.querySelectorAll(`${selector} input`).forEach(other => { if (other !== input) other.checked = false; });
+      syncLabels(selector); if (input.checked) onChange(input.value);
     });
-    fig.layout.xaxis.title.text=orders?'Order (x RPM)':'Frequency (Hz)';
-    fig.layout.title.text=manualRpm===''?'Spectrum comparison':`Spectrum comparison - manual RPM: ${speed}`;
-    fig.layout.shapes=[];fig.layout.annotations=[];
-    if(speed>0)for(let n=1;n<=5;n++) {
-      const position=orders?n:n*speed/60;
-      if(position<=fig.data[0].x.at(-1))fig.layout.shapes.push({type:'line',x0:position,x1:position,y0:0,y1:1,yref:'paper',line:{dash:'dash',color:'#b36b00'}});
-    }
-    await plot(graph,fig);
-    if(!active())return;
-    graph.removeAllListeners?.('plotly_click');
-    graph.on('plotly_click',event=>{
-      const p=event.points[0],[hz,order]=p.customdata;
-      $('diag-cursor').textContent=`Frequency: ${hz.toFixed(3)} Hz | Amplitude: ${Number(p.y).toPrecision(6)} device units | Order: ${order==null?'Unavailable':order.toFixed(3)}`;
+  });
+  syncLabels(selector);
+}
+function selectHistoryChannel(ch) {
+  channel = ch; historyMoment = null;
+  main.querySelectorAll('#diag-axis input').forEach(input => { input.checked = input.value === ch; });
+  syncLabels('#diag-axis');
+  main.querySelectorAll('#diag-tree .tree-leaf').forEach(leaf => leaf.classList.toggle('active', pattern(leaf).ch === ch));
+  renderMachineHistory();
+}
+async function setupMachineHistory() {
+  options('diag-range', [{value: '1d', label: '1 day'}, {value: '7d', label: '1 week'}, {value: 'max', label: 'Max'}], '1d');
+  enableRadios('#diag-axis', channel, value => selectHistoryChannel(value));
+  enableRadios('#diag-tree-tab', 'assets', value => {
+    $('diag-tree-assets').style.display = value === 'measurements' ? 'none' : '';
+    $('diag-measurements').style.display = value === 'measurements' ? '' : 'none';
+    renderMeasurements();
+  });
+  main.querySelectorAll('#diag-tree .tree-leaf').forEach(leaf => {
+    leaf.disabled = false; leaf.removeAttribute('title');
+    leaf.addEventListener('click', () => selectHistoryChannel(pattern(leaf).ch));
+  });
+  main.querySelectorAll('.overall-cell').forEach(cell => {
+    cell.disabled = false; cell.removeAttribute('title');
+    cell.addEventListener('click', () => {
+      const id = pattern(cell); historyMetrics.add(id.metric);
+      main.querySelectorAll('#diag-metrics input').forEach(input => { input.checked = historyMetrics.has(input.value); });
+      syncLabels('#diag-metrics'); selectHistoryChannel(id.ch);
     });
-    const peaks=[];const y=current.spectrum_data;
-    for(let i=1;i<y.length-1;i++)if(y[i]>y[i-1] && y[i]>=y[i+1])peaks.push({i,value:y[i]});
-    peaks.sort((a,b)=>b.value-a.value || a.i-b.i);
-    const native=document.createElement('table');native.className='table mb-0';
-    const header=native.createTHead().insertRow();
-    for(const label of ['Frequency (Hz)','Amplitude (device units)','Order']) {const th=document.createElement('th');th.textContent=label;header.append(th);}
-    const body=native.createTBody();
-    for(const peak of peaks.slice(0,10)) {
-      const hz=peak.i*current.bandwidth/current.lines;
-      const row=body.insertRow();
-      for(const value of [hz.toFixed(3),peak.value.toPrecision(6),speed>0?(hz/(speed/60)).toFixed(3):'Unavailable'])row.insertCell().textContent=value;
-    }
-    table.append(native);
+  });
+  main.querySelectorAll('#diag-tools input').forEach(input => {
+    input.disabled = false; input.removeAttribute('title'); input.checked = historyTools.has(input.value);
+    input.addEventListener('change', () => { input.checked ? historyTools.add(input.value) : historyTools.delete(input.value); syncLabels('#diag-tools'); renderCapture(); });
+  });
+  syncLabels('#diag-tools');
+  const speed = $('diag-speed');
+  if (speed) {
+    speed.readOnly = false; speed.removeAttribute('title');
+    speed.addEventListener('change', () => { historySpeed = Number(speed.value) > 0 ? Number(speed.value) : null; renderCapture(); });
   }
-  if(active())$('diag-result').textContent=notices.join(' ');
+  enableRadios('#diag-speed-unit', 'rpm', () => renderCapture());
+  enableRadios('#diag-view', historyView, value => { historyView = value; renderCapture(); });
+  enableRadios('#diag-quantity', historyQuantity, value => { historyQuantity = value; renderCapture(); });
+  main.querySelectorAll('#diag-metrics input').forEach(input => {
+    input.disabled = false; input.removeAttribute('title'); input.checked = historyMetrics.has(input.value);
+    input.addEventListener('change', () => { input.checked ? historyMetrics.add(input.value) : historyMetrics.delete(input.value); syncLabels('#diag-metrics'); renderMachineHistory(); });
+  });
+  syncLabels('#diag-metrics');
+  await renderMachineHistory();
+}
+function nearestCapture(data) {
+  if (!historyMoment) return data.captures.at(-1);
+  const target = Date.parse(String(historyMoment).replace(' ', 'T'));
+  return data.captures.reduce((best, item) => Math.abs(Date.parse(item.label) - target) < Math.abs(Date.parse(best.label) - target) ? item : best);
+}
+function renderMeasurements() {
+  // Saved spectra for the channel, newest first; clicking one opens it like a click on the trend.
+  const box = $('diag-measurements'), data = bank.channels[channel];
+  if (!box || box.style.display === 'none' || !data) return;
+  const list = [...data.captures].reverse(), chosen = nearestCapture(data);
+  box.replaceChildren();
+  const head = document.createElement('div'); head.className = 'meas-head';
+  head.textContent = `CH${channel} · ${list.length} saved spectra`; box.append(head);
+  let day = null;
+  for (const item of list) {
+    const [date, time] = String(item.label).split(/[ T]/);
+    if (date !== day) { day = date; const row = document.createElement('div'); row.className = 'meas-day'; row.textContent = date; box.append(row); }
+    const button = document.createElement('button');
+    button.className = 'tree-leaf' + (item === chosen ? ' active' : '');
+    button.innerHTML = '<i class="fas fa-chart-bar me-2"></i>'; button.append((time || '').slice(0, 8));
+    button.addEventListener('click', () => { historyMoment = item.label; renderMachineHistory(); });
+    box.append(button);
+  }
+}
+async function renderMachineHistory() {
+  renderMeasurements();
+  const revision = ++historyVersion, data = bank.channels[channel];
+  const names = [...historyMetrics].filter(name => data.history[name]);
+  const traces = names.map((name, i) => ({x: data.times, y: data.history[name], name: chips[name][0], yaxis: i ? 'y2' : 'y',
+    type: 'scatter', mode: 'lines', line: {color: chips[name][1], width: 1.6},
+    hovertemplate: `${chips[name][0]}: %{y:.4g} ${data.metadata[name]?.unit || ''}<extra></extra>`}));
+  traces.push({x: data.captures.map(item => item.label), y: data.captures.map(() => 0.5), yaxis: 'y3', name: 'Saved spectra',
+    type: 'scatter', mode: 'markers', marker: {symbol: 'line-ns-open', size: 12, color: '#1f3b73', line: {width: 2}}, hovertemplate: 'Saved spectrum<extra></extra>'});
+  const axis = name => ({title: {text: `${chips[name][0]} ${data.metadata[name]?.unit || ''}`, font: {color: chips[name][1]}}, tickfont: {color: chips[name][1]}, domain: [0, 1]});
+  const layout = {template: 'plotly_white', height: 220, margin: {l: 60, r: 60, t: 30, b: 40}, hovermode: 'x unified', showlegend: false,
+    xaxis: {type: 'date', rangeslider: {visible: true, thickness: 0.07, bgcolor: '#f1f5f9'}}, yaxis: names[0] ? axis(names[0]) : {domain: [0, 1]},
+    yaxis3: {domain: [0, 0.06], visible: false, range: [0, 1]}, shapes: [], annotations: []};
+  if (names[1]) layout.yaxis2 = {...axis(names[1]), overlaying: 'y', side: 'right', showgrid: false};
+  const capture = nearestCapture(data);
+  if (historyMoment) {
+    layout.shapes.push({type: 'line', x0: historyMoment, x1: historyMoment, y0: 0, y1: 1, yref: 'paper', line: {color: '#126b82', dash: 'dash'}});
+  }
+  const graph = document.querySelector('#diag-trend .demo-plot');
+  await plot(graph, {data: traces, layout});
+  if (revision !== historyVersion) return;
+  graph.removeAllListeners?.('plotly_click');
+  graph.on('plotly_click', event => { historyMoment = event.points[0].x; renderMachineHistory(); });
+  await renderCapture(capture);
+}
+async function renderCapture(capture) {
+  const data = bank.channels[channel];
+  capture = capture || nearestCapture(data);
+  const graph = document.querySelector('#diag-plot .demo-plot');
+  const info = $('diag-capture-info');
+  info.replaceChildren();
+  const strong = document.createElement('strong'); strong.textContent = capture.label.replace('T', ' ').slice(0, 19);
+  const note = document.createElement('span'); note.className = 'text-muted'; note.textContent = ' · sample capture';
+  info.append(strong, note);
+  if (historyMoment) {
+    const minutes = Math.round(Math.abs(Date.parse(capture.label) - Date.parse(String(historyMoment).replace(' ', 'T'))) / 60000);
+    const line = document.createElement('div'); line.className = 'small text-muted';
+    line.textContent = minutes ? `Nearest saved capture: ${minutes} minute${minutes === 1 ? '' : 's'} from the moment you clicked.` : 'Saved at the moment you clicked.';
+    info.append(line);
+  }
+  const peaks = $('diag-peaks'); if (peaks) peaks.replaceChildren();
+  if (historyView === 'waterfall') return plot(graph, bank.figures[`waterfall:${channel}`]);
+  if (historyView === 'waveform') {
+    const wave = capture.waveform;
+    return plot(graph, {data: [{x: wave.waveform_data.map((_, i) => i / wave.sampling_freq), y: wave.waveform_data, type: 'scatter', mode: 'lines', line: {color: '#1f3b73', width: 1}}],
+      layout: {template: 'plotly_white', title: {text: 'Waveform'}, height: 300, xaxis: {title: {text: 'Time (s)'}}, yaxis: {title: {text: 'Waveform (sensor units)'}}}});
+  }
+  if (historyQuantity === 'envelope') {
+    return plot(graph, {data: [], layout: {template: 'plotly_white', height: 300, xaxis: {visible: false}, yaxis: {visible: false},
+      annotations: [{text: 'The envelope spectrum is calculated by the dashboard from each waveform; the public demo shows acceleration and velocity.', showarrow: false, xref: 'paper', yref: 'paper', x: 0.5, y: 0.5}]}});
+  }
+  const hz = capture.spectrum_data.map((_, i) => i * capture.bandwidth / capture.lines);
+  let y = capture.spectrum_data;
+  if (historyQuantity === 'velocity') y = y.map((p, i) => hz[i] >= 2 ? Math.sqrt(Math.abs(p)) * 9806.65 / (2 * Math.PI * hz[i]) : 0);
+  const unit = main.querySelector('#diag-speed-unit input:checked')?.value || 'rpm';
+  const rpm = historySpeed ? historySpeed * (unit === 'hz' ? 60 : 1) : (capture.rpm || bank.rpm);
+  const speedInput = $('diag-speed'); if (speedInput) speedInput.placeholder = `auto: ${capture.rpm || bank.rpm} RPM`;
+  const top = hz.at(-1), step = top / 10, ticks = Array.from({length: 11}, (_, i) => i * step);
+  const traces = [{x: hz, y, type: 'scatter', mode: 'lines', line: {color: '#1f77b4', width: 1.3}, hovertemplate: '%{x:.2f} Hz<br>%{y:.4g}<extra></extra>'}];
+  const shapes = [], annotations = [];
+  if (historyTools.has('harmonics') && rpm > 0) {
+    const harmonics = Array.from({length: 20}, (_, i) => (i + 1) * rpm / 60).filter(f => f <= top);
+    harmonics.forEach(f => shapes.push({type: 'line', x0: f, x1: f, y0: 0, y1: 1, yref: 'paper', line: {dash: 'dash', color: '#2647d6', width: 1}}));
+    const nearest = f => y[Math.round(f / (capture.bandwidth / capture.lines))] ?? 0;
+    traces.push({x: harmonics, y: harmonics.map(nearest), type: 'scatter', mode: 'markers', name: 'Harmonics', marker: {symbol: 'diamond', size: 9, color: '#e3262f', line: {color: 'white', width: 1}}, hovertemplate: '%{x:.2f} Hz<extra></extra>'});
+    annotations.push({x: harmonics[0], y: 1, yref: 'paper', text: `<b>${Math.round(rpm)} CPM</b><br>1x`, showarrow: false, xanchor: 'left', yanchor: 'top', align: 'left'});
+  }
+  await plot(graph, {data: traces, layout: {template: 'plotly_white', height: 300, showlegend: false, margin: {l: 60, r: 20, t: 20, b: 60}, shapes, annotations,
+      xaxis: historyTools.has('logx') ? {type: 'log', title: {text: 'Frequency (Hz)'}} : {title: {text: 'f [Hz + CPM]'}, tickmode: 'array', tickvals: ticks, ticktext: ticks.map(t => `${Math.round(t)}<br>${Math.round(t * 60).toLocaleString('en')}`)},
+      yaxis: {type: historyTools.has('logy') ? 'log' : 'linear', title: {text: historyQuantity === 'velocity' ? 'Velocity (mm/s, derived from the g² spectrum)' : 'Acceleration (published power spectrum, device units)'}}}});
+  if (!peaks || !historyTools.has('peaks')) return;
+  const found = [];
+  const floor = 0.03 * Math.max(...y);  // real peaks only, not noise bumps
+  for (let i = 1; i < y.length - 1; i++) if (y[i] > floor && y[i] > y[i - 1] && y[i] >= y[i + 1]) found.push(i);
+  found.sort((a, b) => y[b] - y[a]);
+  const table = document.createElement('table'); table.className = 'table table-sm table-striped mt-2';
+  const head = table.createTHead().insertRow();
+  for (const label of ['Peak (Hz)', 'x running speed', 'Amplitude']) { const th = document.createElement('th'); th.textContent = label; head.append(th); }
+  const body = table.createTBody();
+  for (const i of found.slice(0, 8)) { const row = body.insertRow(); for (const value of [hz[i].toFixed(2), (hz[i] / (rpm / 60)).toFixed(2), y[i].toPrecision(4)]) row.insertCell().textContent = value; }
+  peaks.append(table);
 }
 
 async function setupHistory() {
@@ -306,7 +396,7 @@ async function navigate() {
   main.querySelector('.demo-page').innerHTML=page.html;
   readonly();
   document.querySelectorAll('#sidebar a').forEach(link=>{
-    const active=link.getAttribute('href')==='#'+route;
+    const active=link.getAttribute('href')==='#'+route||(link.id==='nav-settings'&&Boolean(main.querySelector('.settings-tab.active')));
     link.classList.toggle('active',active);active?link.setAttribute('aria-current','page'):link.removeAttribute('aria-current');
   });
   const active=document.querySelector('#sidebar [aria-current=page]');
@@ -316,6 +406,7 @@ async function navigate() {
   if(route==='/')await setupDashboard();
   await setupChannelPage(route);
   if(route==='/history')await setupHistory();
+  if(route==='/diagnostics')await setupMachineHistory();
   if($('mqtt-status-bar'))$('mqtt-status-bar').textContent='Sample settings only — no MQTT broker is connected to this public demo.';
   document.body.dataset.demoReady=route;
 }
