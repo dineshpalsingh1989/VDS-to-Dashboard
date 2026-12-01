@@ -148,6 +148,37 @@ class ChannelCardTests(unittest.TestCase):
         self.assertIn("Needs setup", two)
         self.assertNotIn("ai-bell", two)
 
+    def test_results_page_shows_each_result_or_why_there_is_none(self):
+        app.data_storage["GW1"]["channels"]["3"] = {}
+        self.write_report([FINDING], [{"gateway_id": "GW1", "channel": "2", "phase": "needs setup", "missing": ["machine type"]},
+                                      {"gateway_id": "GW1", "channel": "3", "phase": "learning", "samples": 12,
+                                       "needed_samples": 48, "hours": 3, "needed_hours": 12}])
+        with closing(app.get_db_connection()) as conn, conn:
+            historian.save_ai_gateway(conn, "GW1", True)
+        response = self.ok(self.request("ai_results_view", [{"id": "system_info_interval", "property": "n_intervals",
+                                                              "value": 1}], viewer=True))
+        page = json.dumps(response, ensure_ascii=False)
+        for text in ("AI is working", "outer ring (outer race)", "very likely (86%)", "Why?", "The AI needs machine type",
+                     "12/48 samples", "1 found something", "2 no result yet"):
+            self.assertIn(text, page)
+
+    def test_results_page_says_when_the_advisor_stopped(self):
+        with closing(app.get_db_connection()) as conn:
+            nothing = json.dumps([c.to_plotly_json() if hasattr(c, "to_plotly_json") else c for c in
+                                  ai_channel.results_view(self.directory.name, app.data_storage, conn)], default=str)
+        self.assertIn("not running", nothing)
+        self.write_report(progress=[{"gateway_id": "GW1", "channel": "1", "phase": "monitoring"}])
+        with closing(app.get_db_connection()) as conn, conn:
+            historian.save_ai_gateway(conn, "GW1", True)
+        with closing(app.get_db_connection()) as conn:
+            fresh = json.dumps(ai_channel.results_view(self.directory.name, app.data_storage, conn), default=str)
+            stale = json.dumps(ai_channel.results_view(self.directory.name, app.data_storage, conn,
+                                                       now=time.time() + 3600), default=str)
+        self.assertIn("No problem found", fresh)
+        self.assertIn("stopped 60 min ago", stale)
+        self.assertIn("AI not running", stale)
+        self.assertNotIn("No problem found", stale)
+
     def test_setup_window_saves_iso_class_and_turns_the_ai_on(self):
         inputs, changed = self.click("ai-setup-open")
         opened = self.ok(self.request("ai_setup_open", inputs, changed=changed))
