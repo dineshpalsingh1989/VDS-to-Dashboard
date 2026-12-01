@@ -1233,6 +1233,8 @@ sidebar = html.Div([
         dbc.NavLink([html.I(className="fas fa-heartbeat me-2"), "Health Agents"], href="/health", active="exact", className="text-white"),
         dbc.NavLink([html.I(className="fas fa-search me-2"), "History Explorer"], href="/history", active="exact", className="text-white"),
         dbc.NavLink([html.I(className="fas fa-bell me-2"), "Alarm management"], href='/alarms', active='exact', className='text-white'),
+        *([dbc.NavLink([html.I(className="fas fa-brain me-2"), "AI results"], href='/ai', active='exact', className='text-white')]
+          if historian.edge_ai_enabled() else []),
         html.Div("Setup", className="nav-section"),
         dbc.NavLink([html.I(className="fas fa-microchip me-2"), "VDS130"], href='/assets', active='exact', className='text-white'),
         dbc.NavLink([html.I(className="fas fa-file-alt me-2"), "Reports and backups"], href='/reports', active='exact', className='text-white'),
@@ -1605,6 +1607,8 @@ def display_page(pathname):
              '/diagnostics': workspace_views.diagnostics_page, '/reports': workspace_views.reports_page}
     if pathname in pages:
         return pages[pathname]()
+    if pathname == '/ai':
+        return ai_channel.results_page()
     if pathname == '/health':
         return html.Div([html.H3('Health Agents'), html.P('Live advisory checks for sensor freshness, connectivity, and storage.', className='text-muted'), html.Div(id='health-findings'),
                          *([ai_views.health_section()] if historian.edge_ai_enabled() else [])])
@@ -1793,7 +1797,8 @@ def overview_strip(storage, ai_badges):
              tile("fa-signal", "Sensors live", f"{live} / {len(channels)}", "tone-good" if channels and live == len(channels) else "tone-warn" if live else "tone-bad"),
              tile("fa-bell", "Active alarms", str(alarms), "tone-bad" if alarms else "tone-good")]
     if historian.edge_ai_enabled():
-        tiles.append(tile("fa-brain", "AI findings", str(findings), "tone-warn" if findings else "tone-good"))
+        tiles.append(html.A(tile("fa-brain", "AI findings", str(findings), "tone-warn" if findings else "tone-good"),
+                            href="/ai", className="overview-link", title="See every AI result, and why a sensor has none"))
     return html.Div(tiles, className="overview-strip")
 
 @app.callback(Output("device-dashboard-container", "children"), [Input("live-update-trigger", "data"), Input("device-config-store", "data"), Input({"type": "metric-select-dd", "gateway": ALL, "channel": ALL}, "value"), Input('store-accordion-state', 'data')])  # Input: opening a unit shows its trends at once

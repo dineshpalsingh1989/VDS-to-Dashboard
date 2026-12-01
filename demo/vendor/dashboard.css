@@ -519,3 +519,23 @@ body { background: #eef2f7; color: var(--vds-ink); }
 
 @media (prefers-reduced-motion: reduce) { .device-card-column .card:hover { transform: none; } }
 @media (max-width: 767px) { .version-badge { display: none; } .navbar .header-analyze { padding: .35rem .6rem; } }
+
+/* 2.0: AI results page. Shows the advisor is alive, each sensor's result, or why there is none */
+.overview-link { color: inherit; text-decoration: none; display: block; }
+.overview-link:hover .overview-tile { box-shadow: 0 10px 24px #0f172a1f; }
+.ai-heartbeat { font-weight: 500; }
+.ai-counts { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+.ai-counts .status-pill { font-size: .85rem; padding: .35rem .8rem; }
+.ai-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 1rem; }
+.ai-card { background: #fff; border: 1px solid var(--vds-border); border-radius: 16px; padding: 1rem; min-width: 0;
+  box-shadow: 0 6px 20px #0f172a0d; display: flex; flex-direction: column; }
+.ai-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; margin-bottom: .75rem; }
+.ai-card-head > div { min-width: 0; overflow-wrap: anywhere; }
+.ai-result { border-radius: 10px; padding: .6rem .75rem; font-size: .9rem; border-left: 4px solid; }
+.ai-result-label { display: block; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; margin-bottom: .15rem; }
+.ai-result-ok { background: #ecfdf5; border-color: #10b981; color: #065f46; }
+.ai-result-finding { background: #fffbeb; border-color: #f59e0b; color: #78350f; }
+.ai-result-none { background: #f1f5f9; border-color: #94a3b8; color: #334155; }
+.ai-card-buttons { display: flex; gap: .5rem; margin-top: auto; padding-top: .75rem; }
+.ai-stopped { background: #fee2e2; color: #991b1b; }
+@media (max-width: 575px) { .navbar .dashboard-brand > span:last-child { display: none; } }

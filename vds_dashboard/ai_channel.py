@@ -22,7 +22,7 @@ from flask import request
 
 from . import ai_views, historian
 
-READ_CALLBACKS = {"ai_setup_open", "ai_setup_iso", "ai_setup_close", "ai_explain_open", "ai_explain_close",
+READ_CALLBACKS = {"ai_results_view", "ai_setup_open", "ai_setup_iso", "ai_setup_close", "ai_explain_open", "ai_explain_close",
                   "ai_setup_fields", "ai_setup_ready", "ai_setup_drawing"}
 ISO_LIMITS = {"group1_rigid": (2.3, 4.5, 7.1), "group1_flexible": (3.5, 7.1, 11.0), "group2_rigid": (1.4, 2.8, 4.5),
               "group2_flexible": (2.3, 4.5, 7.1), "class1_small": (0.71, 1.8, 4.5)}
@@ -96,34 +96,147 @@ def channel_status(settings, gateway_on, rpm, progress, findings):
     return "starting", "Starting", "The AI starts when the next readings arrive."
 
 
-def channel_tools(data_folder, storage, conn):
-    """Brain, gear and bell for every channel card, keyed by (gateway, channel)."""
-    report = read_json(os.path.join(data_folder, "ai", "findings.json"), {})
-    progress = {(p.get("gateway_id"), p.get("channel")): p for p in report.get("progress", [])}
+def load_ai(data_folder, conn):
+    """The advisor's last report (None when it never ran), its progress and findings per channel, and the AI setup."""
+    report = read_json(os.path.join(data_folder, "ai", "findings.json"), None)
+    progress = {(p.get("gateway_id"), p.get("channel")): p for p in (report or {}).get("progress", [])}
     findings = {}
-    for item in report.get("findings", []):
+    for item in (report or {}).get("findings", []):
         if item.get("gateway_id"):
             findings.setdefault((item["gateway_id"], item.get("channel")), []).append(item)
     settings = {(g, c): json.loads(s or "{}") for g, c, s in conn.execute("SELECT gateway_id, channel, settings FROM ai_settings")}
-    tools = {}
-    for gid, device in (storage or {}).items():
+    return report, progress, findings, settings
+
+
+def channel_states(data_folder, storage, conn, now=None):
+    """(gid, ch, state, label, tooltip, progress, findings, settings) for every live channel."""
+    report, progress, findings, settings = load_ai(data_folder, conn)
+    running, why = advisor_state(report, time.time() if now is None else now)
+    rows = []
+    for gid, device in sorted((storage or {}).items()):
         gateway_on = bool(settings.get((gid, ""), {}).get("enabled"))
-        for ch in device.get("channels", {}):
+        for ch in sorted(device.get("channels", {})):
             state, label, tip = channel_status(settings.get((gid, ch), {}), gateway_on, live_rpm(storage, gid, ch),
                                                progress.get((gid, ch)), findings.get((gid, ch)))
-            items = [html.Span([html.I(className="fas fa-brain me-1"), label], className=f"ai-brain ai-{state}",
-                               title=tip),
-                     html.Button(html.I(className="fas fa-cog"), id={"type": "ai-setup-open", "gid": gid, "ch": ch},
-                                 n_clicks=0, className="ai-icon-btn", title="AI setup for this channel",
-                                 **{"aria-label": f"AI setup for {gid} CH{ch}"})]
-            if state.startswith("finding"):
-                items.append(html.Button(html.I(className="fas fa-bell"),
-                                         id={"type": "ai-bell", "gid": gid, "ch": ch}, n_clicks=0,
-                                         className=f"ai-icon-btn ai-bell {'flash' if state == 'finding-warning' else ''}",
-                                         title="Why the AI thinks there is an issue",
-                                         **{"aria-label": f"AI finding on {gid} CH{ch}: why"}))
-            tools[(gid, ch)] = html.Div(items, className="ai-tools" + (" ai-finding" if state.startswith("finding") else ""))
+            if not running and state in ("starting", "learning", "watching"):
+                state, label, tip = "stopped", "AI not running", why
+            rows.append((gid, ch, state, label, tip, progress.get((gid, ch)) or {}, findings.get((gid, ch)) or [],
+                         settings.get((gid, ch), {})))
+    return report, rows
+
+
+STALE_S = 300  # the advisor writes its report every minute; 5 minutes of silence means it stopped
+
+
+def ago(seconds):
+    seconds = max(0, int(seconds))
+    return f"{seconds} s" if seconds < 90 else f"{seconds // 60} min" if seconds < 5400 else f"{seconds // 3600} h"
+
+
+def advisor_state(report, now):
+    """(running, text): whether the AI advisor is really working, from the age of its last report."""
+    if report is None:
+        return False, ("The AI advisor is not running, so there are no AI results. Install it with "
+                       "bash iriv-edge/install.sh, or start it with: sudo systemctl start vds-ai-advisor")
+    age = now - float(report.get("generated_at") or 0)
+    if age > STALE_S:
+        return False, (f"The AI advisor stopped {ago(age)} ago, so these results are out of date. "
+                       "Restart it with: sudo systemctl restart vds-ai-advisor")
+    return True, f"AI is working. Last check {ago(age)} ago. {report.get('summary', '')}".strip()
+
+
+def channel_result(running, state, tip, progress, findings, bearing=""):
+    """(result, why): what the AI found on a channel in plain words, or why there is no result yet."""
+    if findings:
+        lines = list({line.split(":")[0]: line for line in reversed([headline(f, bearing) for f in findings])}.values())
+        lines = lines[::-1][:3]  # one line per cause, keeping the strongest (first) finding's wording
+        return " ".join(lines) + " Press Why? for the evidence and what to do.", None
+    if state == "off":
+        return None, tip
+    if not running or state == "stopped":
+        return None, "The AI advisor is not running (see the top of this page)."
+    if state == "setup":
+        return None, tip
+    if state == "watching":
+        return "No problem found. The vibration matches what the AI learned as normal for this machine.", None
+    if state == "learning":
+        return None, (f"Still learning this machine's normal: {progress.get('samples') or 0}/"
+                      f"{progress.get('needed_samples') or '?'} samples and {progress.get('hours') or 0}/"
+                      f"{progress.get('needed_hours') or '?'} h of running. Results start when both are reached.")
+    return None, "Waiting for the next readings from this sensor before the AI can check it."
+
+
+def channel_tools(data_folder, storage, conn):
+    """Brain, gear and bell for every channel card, keyed by (gateway, channel)."""
+    _report, rows = channel_states(data_folder, storage, conn)
+    tools = {}
+    for gid, ch, state, label, tip, *_rest in rows:
+        items = [html.Span([html.I(className="fas fa-brain me-1"), label], className=f"ai-brain ai-{state}",
+                           title=tip),
+                 html.Button(html.I(className="fas fa-cog"), id={"type": "ai-setup-open", "gid": gid, "ch": ch},
+                             n_clicks=0, className="ai-icon-btn", title="AI setup for this channel",
+                             **{"aria-label": f"AI setup for {gid} CH{ch}"})]
+        if state.startswith("finding"):
+            items.append(html.Button(html.I(className="fas fa-bell"),
+                                     id={"type": "ai-bell", "gid": gid, "ch": ch}, n_clicks=0,
+                                     className=f"ai-icon-btn ai-bell {'flash' if state == 'finding-warning' else ''}",
+                                     title="Why the AI thinks there is an issue",
+                                     **{"aria-label": f"AI finding on {gid} CH{ch}: why"}))
+        tools[(gid, ch)] = html.Div(items, className="ai-tools" + (" ai-finding" if state.startswith("finding") else ""))
     return tools
+
+
+def results_page():
+    return html.Div([html.H3([html.I(className="fas fa-brain me-2"), "AI results"]),
+                     html.P("What the AI found on every sensor, or why a sensor has no result yet. "
+                            "Updates every few seconds.", className="text-muted"),
+                     html.Div(id="ai-results")])
+
+
+def results_view(data_folder, storage, conn, now=None):
+    now = time.time() if now is None else now
+    report, rows = channel_states(data_folder, storage, conn, now)
+    running, text = advisor_state(report, now)
+    neural = (report or {}).get("neural")
+    banner = dbc.Alert([html.I(className=f"fas {'fa-circle-check' if running else 'fa-circle-exclamation'} me-2"), text,
+                        html.Small([html.Br(), html.I(className="fas fa-microchip me-1"), neural]) if neural and running
+                        else None], color="success" if running else "danger", className="ai-heartbeat")
+    general = [dbc.Alert(str(f.get("message") or f.get("title")), color="warning" if f.get("severity") == "warning"
+                         else "info") for f in (report or {}).get("findings", []) if not f.get("gateway_id")]
+    if not rows:
+        return [banner, *general, html.P("No VDS130 is sending data yet, so the AI has nothing to check.",
+                                         className="text-muted")]
+    counts = {"found": 0, "fine": 0, "none": 0}
+    cards = []
+    for gid, ch, state, label, tip, progress, findings, settings in rows:
+        result, why = channel_result(running, state, tip, progress, findings, settings.get("bearing", ""))
+        counts["found" if findings else "fine" if result else "none"] += 1
+        name = settings.get("machine") or progress.get("name") or gid
+        where = " · ".join(p for p in (f"{gid} CH{ch}", settings.get("location")) if p)
+        body = [html.Div([html.Span("Result", className="ai-result-label"), result],
+                         className="ai-result " + ("ai-result-finding" if findings else "ai-result-ok"))
+                if result else html.Div([html.Span("No result", className="ai-result-label"), why],
+                                        className="ai-result ai-result-none")]
+        if progress.get("trend") and running:
+            body.append(html.Small([html.I(className="fas fa-chart-line me-1"), progress["trend"]],
+                                   className="text-muted d-block mt-2"))
+        body += [html.Small([html.I(className="fas fa-circle-info me-1"), note], className="text-muted d-block mt-1")
+                 for note in progress.get("notes", []) if note not in (why or "")]
+        buttons = [html.Button([html.I(className="fas fa-bell me-1"), "Why?"], id={"type": "ai-bell", "gid": gid, "ch": ch},
+                               n_clicks=0, className="btn btn-sm btn-warning")] if findings else []
+        buttons.append(html.Button([html.I(className="fas fa-cog me-1"), "AI setup"],
+                                   id={"type": "ai-setup-open", "gid": gid, "ch": ch}, n_clicks=0,
+                                   className="btn btn-sm btn-outline-secondary"))
+        cards.append(html.Div([
+            html.Div([html.Div([html.Strong(name), html.Small(where, className="text-muted d-block")]),
+                      html.Span([html.I(className="fas fa-brain me-1"), label], className=f"ai-brain ai-{state}",
+                                title=tip)], className="ai-card-head"),
+            *body, html.Div(buttons, className="ai-card-buttons")], className="ai-card"))
+    strip = html.Div([html.Span(f"{counts['found']} found something", className="status-pill status-warning"),
+                      html.Span(f"{counts['fine']} no problem", className="status-pill status-fresh"),
+                      html.Span(f"{counts['none']} no result yet", className="status-pill status-unknown")],
+                     className="ai-counts")
+    return [banner, *general, strip, html.Div(cards, className="ai-card-grid")]
 
 
 # ---------------------------------------------------------------- explanation
@@ -646,6 +759,13 @@ def register(app, get_connection, data_folder, get_storage):
         with closing(get_connection()) as conn, conn:
             historian.request_ai_relearn(conn, target["gid"], target["ch"])
         return dbc.Alert("The AI forgets this sensor's old normal and learns again on its next scan.", color="info")
+
+    @app.callback(Output("ai-results", "children"), Input("system_info_interval", "n_intervals"))
+    def ai_results_view(_n):
+        if not historian.edge_ai_enabled():
+            return html.P("AI results are available on a Cytron IRIV Edge AI install.", className="text-muted")
+        with closing(get_connection()) as conn:
+            return results_view(folder(), get_storage(), conn)
 
     @app.callback([Output("ai-explain-modal", "is_open"), Output("ai-explain-title", "children"),
                    Output("ai-explain-body", "children"), Output("ai-explain-result", "children")],

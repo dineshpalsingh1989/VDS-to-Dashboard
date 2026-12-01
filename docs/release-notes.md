@@ -1,3 +1,15 @@
+## VDS-to-Dashboard 2.1.0
+
+**AI results page (IRIV Edge AI).** A new menu entry, also opened from the AI findings
+tile on Home. It shows whether the AI advisor is really working (last check time; a red
+warning with the restart command when it stops), every sensor's result in plain words
+with a **Why?** button for the evidence, and for a sensor with no result the reason:
+AI off, setup missing, still learning (samples and hours so far), or waiting for readings.
+Channel cards say "AI not running" instead of showing old status when the advisor stops.
+
+**Fixes.** Opening a unit on Home shows its trend graphs at once (they could take up to
+30 s). The top bar fits on a phone.
+
 ## VDS-to-Dashboard 2.0.0
 
 **New look.** Dark top bar and side menu with a teal accent, rounder cards and the

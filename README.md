@@ -1,15 +1,15 @@
-# VDS-to-Dashboard 2.0
+# VDS-to-Dashboard 2.1
 
 *Plug-and-play vibration monitoring and diagnostics for the Wilcoxon VDS130.*
 
-<p align="center"><img src="docs/images/v2-cartoon.svg" alt="Cartoon: sensors on a motor feel the vibration, the Wilcoxon VDS130 measures it and sends it over MQTT to the brain, VDS-to-Dashboard 2.0, which says All good" width="820"></p>
+<p align="center"><img src="docs/images/v2-cartoon.svg" alt="Cartoon: sensors on a motor feel the vibration, the Wilcoxon VDS130 measures it and sends it over MQTT to the brain, VDS-to-Dashboard, which says All good" width="820"></p>
 
 [![GitHub checks](https://github.com/dineshpalsingh1989/VDS-to-Dashboard/actions/workflows/checks.yml/badge.svg)](https://github.com/dineshpalsingh1989/VDS-to-Dashboard/actions/workflows/checks.yml)
 [Download for Linux](https://github.com/dineshpalsingh1989/VDS-to-Dashboard/releases/latest) ·
 [Container package](https://github.com/dineshpalsingh1989/VDS-to-Dashboard/pkgs/container/wilcoxon-vds) ·
 [Source ZIP](https://github.com/dineshpalsingh1989/VDS-to-Dashboard/archive/refs/heads/main.zip) ·
 **[Try the live demo →](https://dineshpalsingh1989.github.io/VDS-to-Dashboard/)** ·
-**Version 2.0** ([what's different](#what-is-different-from-1x), [release notes](docs/release-notes.md))
+**Version 2.1** ([new: AI results page](#new-in-21-see-what-the-ai-is-doing), [what's different from 1.x](#what-is-different-from-1x), [release notes](docs/release-notes.md))
 
 Connect a VDS130 to your MQTT broker, allow it on the dashboard, and it starts
 running: live readings for every channel, trends, spectra and waveforms, alarms,
@@ -32,7 +32,7 @@ flowchart LR
     subgraph VDS["📦 Wilcoxon VDS130"]
         V["Reads 4 channels + speed<br/>RMS, peak, spectrum, waveform"]
     end
-    subgraph Brain["🧠 VDS-to-Dashboard 2.0 (the brain)"]
+    subgraph Brain["🧠 VDS-to-Dashboard 2.1 (the brain)"]
         I["Check every message"] --> DB[("SQLite<br/>history")]
         DB --> AL["🔔 Alarms +<br/>Health agents"]
         DB --> AN["📈 Analysis<br/>trend, spectrum, waveform"]
@@ -54,11 +54,11 @@ flowchart LR
    alarms, draws the analysis, and on an IRIV Edge AI learns the machine and explains
    changes in plain words. It only advises; it never controls the machine.
 
-## Everything V2.0 can do
+## Everything 2.1 can do
 
 ```mermaid
 mindmap
-  root((VDS-to-Dashboard 2.0))
+  root((VDS-to-Dashboard 2.1))
     Live
       Home card per channel
       Units, sensors, alarms count
@@ -93,6 +93,7 @@ mindmap
     New in 2.0
       New dark look
       Analyze button
+      AI results page
       Asset card
       Expand trend
 ```
@@ -108,19 +109,38 @@ mindmap
 | **PLC / SCADA** | Modbus TCP and OPC UA with values, data age, validity and communication status. |
 | **Settings** | Device, MQTT, Ethernet, Modbus TCP, OPC UA, Data storage, Database & files, Debug log. |
 | **Users** | Administrator and read-only viewer; viewers cannot change settings or delete data. |
-| **AI (IRIV Edge AI)** | Learns each machine's normal, explains findings in plain words, learns from your feedback, Hailo AI HAT+ second opinion. |
+| **AI (IRIV Edge AI)** | Learns each machine's normal, explains findings in plain words, learns from your feedback, Hailo AI HAT+ second opinion. The **AI results** page shows that the AI is working, every sensor's result, and why a sensor has no result yet. |
 | **Install and update** | One-line install on 64-bit Linux, one-command update that keeps your data. |
+
+### New in 2.1: see what the AI is doing
+
+On an IRIV Edge AI, a new **AI results** page (menu, or click the **AI findings** tile
+on Home) answers three questions at a glance:
+
+1. **Is the AI working?** A green bar says "AI is working. Last check 4 s ago" with how
+   many channels it watches. If the AI advisor stops, the bar turns red, says how long
+   ago, and gives the command to restart it. Cards then say "AI not running" instead
+   of showing old results.
+2. **What did it find?** One card per sensor, in plain words: "The AI thinks the outer
+   ring (outer race) of bearing 6205-2RS is starting to wear: very likely (100%)", or
+   "No problem found". **Why?** opens the evidence, the picture and what to do.
+3. **No result? Why not?** Every sensor without a result says why: AI switched off,
+   setup missing (and which details), still learning ("12/48 samples and 3/12 h"),
+   or waiting for readings.
+
+![AI results: the AI is working, 3 sensors found something, 2 have no problem, with Why? and AI setup on each card](docs/images/ai-results.png)
 
 ### What is different from 1.x
 
-| | 1.x | **2.0** |
+| | 1.x | **2.x** |
 | --- | --- | --- |
 | **Look** | Light grey menu and top bar | Dark top bar and menu, teal accent, rounder cards |
-| **Version shown** | Not shown | `v2.0.0` badge in the top bar |
+| **Version shown** | Not shown | Version badge in the top bar |
 | **Open the analysis** | Only from a channel card on Home | Also the **Analyze** button in the top bar, from any page |
 | **Analysis page header** | Breadcrumb and channel name | Plus an **asset card**: machine, site, serial number, sensor position, live dot |
 | **Overall values** | Folded away, every channel marked live | Open by default, a **green or red dot** per channel shows if it is really live |
 | **Trend chart** | 220 px high | 360 px, with **Expand trend** to full screen (Esc to close) |
+| **AI results** (IRIV) | Hover the brain icon on each card | **AI results** page: AI working or stopped, every result, and why there is none |
 | **Your data** | | Kept: database, recordings, backups, settings, AI learning. Nothing to migrate |
 
 Update an existing install with `bash scripts/update.sh` (or run the one-line installer again).
@@ -141,7 +161,7 @@ Update an existing install with `bash scripts/update.sh` (or run the one-line in
 
 ## Contents
 
-- [How it connects](#how-it-connects-from-vibration-to-the-brain) · [Everything V2.0 can do](#everything-v20-can-do)
+- [How it connects](#how-it-connects-from-vibration-to-the-brain) · [Everything 2.1 can do](#everything-21-can-do)
 - [Quick start](#quick-start) · [Update](#update-in-one-command) · [Connect a VDS130](#connect-a-vds130-plug-and-play)
 - [What you get](#what-you-get) · [AI on the IRIV Edge AI](#ai-on-the-cytron-iriv-edge-ai) · [How it works](#how-it-works)
 - [Data and storage](#data-and-storage) · [Settings reference](#settings-reference) · [Development](#development)
@@ -155,7 +175,7 @@ Edge AI), paste this one line:
 curl -fsSL https://raw.githubusercontent.com/dineshpalsingh1989/VDS-to-Dashboard/main/scripts/install.sh | bash
 ```
 
-It installs Docker if needed, downloads the latest release (2.0) (checksum checked),
+It installs Docker if needed, downloads the latest release (2.1) (checksum checked),
 starts the dashboard with a new administrator password, and tells you where to log
 in. On an IRIV Edge AI it also installs the AI. Run the same line again to update.
 
@@ -287,6 +307,8 @@ never controls a machine:
 - **Learns each machine's normal** spectrum, envelope, waveform and readings, then
   watches for change. It does not start until it knows the machine type, power and
   foundation (which give the ISO 20816 / 10816 class) and the running speed.
+- **AI results page** shows that the AI is running (last check time), what it found on
+  every sensor in plain words, and why a sensor has no result yet.
 - **Each channel card** shows a brain (AI off, needs setup, learning 40 %, watching,
   or the fault found), a gear for the **AI setup**, and a **bell** that flashes when
   there is a finding.
