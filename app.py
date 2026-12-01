@@ -1796,7 +1796,7 @@ def overview_strip(storage, ai_badges):
         tiles.append(tile("fa-brain", "AI findings", str(findings), "tone-warn" if findings else "tone-good"))
     return html.Div(tiles, className="overview-strip")
 
-@app.callback(Output("device-dashboard-container", "children"), [Input("live-update-trigger", "data"), Input("device-config-store", "data"), Input({"type": "metric-select-dd", "gateway": ALL, "channel": ALL}, "value"), State('store-accordion-state', 'data')])
+@app.callback(Output("device-dashboard-container", "children"), [Input("live-update-trigger", "data"), Input("device-config-store", "data"), Input({"type": "metric-select-dd", "gateway": ALL, "channel": ALL}, "value"), Input('store-accordion-state', 'data')])  # Input: opening a unit shows its trends at once
 def update_dynamic_dashboard(trigger_data, device_config_store, metric_dd_values, active_accordion_item):
     with data_lock: storage_copy = copy.deepcopy(data_storage)
     with closing(get_db_connection()) as banner_conn:

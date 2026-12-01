@@ -183,8 +183,9 @@ class DashboardTests(unittest.TestCase):
                        "title": "Pump: likely Bearing outer race defect", "message": "x", "severity": "warning"}]},
                       stream)
         inputs = [{"id": "live-update-trigger", "property": "data", "value": 1},
-                  {"id": "device-config-store", "property": "data", "value": {}}, []]
-        state = [{"id": "store-accordion-state", "property": "data", "value": ["item-VDS-DEMO"]}]
+                  {"id": "device-config-store", "property": "data", "value": {}}, [],
+                  {"id": "store-accordion-state", "property": "data", "value": ["item-VDS-DEMO"]}]
+        state = []
         with patch.object(app, "DATA_FOLDER", self.directory.name), \
                 patch.dict(os.environ, {"VDS_ADMIN_PASSWORD": "", "VDS_EDGE_AI": "1"}):
             response = self.callback_request("update_dynamic_dashboard", inputs, state,

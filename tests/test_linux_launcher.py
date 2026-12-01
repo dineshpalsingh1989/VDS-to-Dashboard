@@ -64,7 +64,7 @@ class LinuxLauncherTests(unittest.TestCase):
         config = "VDS_ADMIN_PASSWORD=keep-this-local-test-value\nVDS_PORT=8060\n"
         (self.root / ".env").write_text(config)
         self.launch("--image")
-        self.assertEqual((self.root / ".env").read_text(), config)
+        self.assertEqual((self.root / ".env").read_text(), config + "VDS_START_MODE=image\n")  # update.sh restarts the same way
         calls = (self.root / "calls.log").read_text()
         self.assertIn("compose --env-file .env -f docker/compose.image.yaml pull", calls)
         self.assertNotIn("--build", calls)
