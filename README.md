@@ -1,6 +1,8 @@
-# VDS-to-Dashboard
+# VDS-to-Dashboard 2.0
 
 *Plug-and-play vibration monitoring and diagnostics for the Wilcoxon VDS130.*
+
+<p align="center"><img src="docs/images/v2-cartoon.svg" alt="Cartoon: a pump motor with a VDS130 sensor sends its vibration over MQTT to a smiling dashboard that says All good" width="720"></p>
 
 [![GitHub checks](https://github.com/dineshpalsingh1989/VDS-to-Dashboard/actions/workflows/checks.yml/badge.svg)](https://github.com/dineshpalsingh1989/VDS-to-Dashboard/actions/workflows/checks.yml)
 [Download for Linux](https://github.com/dineshpalsingh1989/VDS-to-Dashboard/releases/latest) ·
@@ -14,7 +16,31 @@ history, backups, and Modbus TCP / OPC UA for your PLC or SCADA. On a Cytron IRI
 Edge AI it also learns each machine's normal vibration and explains in plain words
 when something changes.
 
-![Home: every VDS130 unit and channel at a glance, with AI status, setup and finding bell](docs/images/home.png)
+![Home in 2.0: dark menu and top bar, unit, sensor and alarm counts at a glance](docs/images/v2-home.png)
+
+## What's new in 2.0
+
+- **New look.** Dark top bar and menu, a teal accent, rounder cards and the version
+  number in the header. Every page and feature from 1.x is still there.
+- **Analyze button** in the top bar opens the full analysis from any page.
+- **Asset card on the analysis page.** The machine, site, sensor serial number and
+  position, with a green or red dot that shows whether the channel is live.
+- **Overall values open by default**, with a live dot per channel.
+- **Bigger trend** (360 px) with an **Expand trend** button for full-screen viewing
+  (Esc to close).
+
+![Analysis in 2.0: asset card, overall values for every channel, trend chips](docs/images/v2-analysis.png)
+
+```mermaid
+flowchart LR
+    M["Machine<br/>(motor, pump, fan)"] -->|vibration| V["VDS130"]
+    V -->|MQTT| D["VDS-to-Dashboard 2.0"]
+    D --> H["Home<br/>live cards"]
+    D --> A["Analyze<br/>trend, spectrum, waveform"]
+    D --> L["Alarms and<br/>Health agents"]
+    D --> P["Modbus TCP / OPC UA<br/>to PLC / SCADA"]
+    D -. "IRIV Edge AI only" .-> AI["AI advisor<br/>plain-language findings"]
+```
 
 <sub>All screenshots use synthetic data from the built-in demo, not measurements from production equipment.</sub>
 

@@ -80,8 +80,9 @@ def page():
                     dbc.Col(html.Div(id="diag-channel-name", className="mh-channel-name"), className="text-truncate"),
                     dbc.Col(html.Div(id="diag-status"), width="auto"),
                 ], className="g-2 align-items-center mb-2"),
+                html.Div(id="diag-components", className="component-overview"),
                 html.Details([html.Summary("Overall values, all channels"),
-                              html.Div(id="diag-overall", className="mt-2")], className="mh-card mh-overall"),
+                              html.Div(id="diag-overall", className="mt-2")], open=True, className="mh-card mh-overall"),
                 html.Div(id="diag-ai"),
                 html.Div([
                     dbc.Row([
@@ -96,9 +97,12 @@ def page():
                                          options=[{"label": label, "value": key} for key, label, _d in RANGES]),
                         ], lg=5, className="d-flex gap-2 align-items-center justify-content-lg-end"),
                     ], className="g-2 align-items-center"),
-                    dcc.Graph(id="diag-trend", config={"displaylogo": False}, style={"height": "220px"}),
+                    html.Button([html.I(className="fas fa-expand"), html.Span(" Expand trend", className="ms-1")],
+                                type="button", className="analysis-expand", title="Expand or restore trend",
+                                **{"aria-label": "Expand or restore trend", "aria-pressed": "false"}),
+                    dcc.Graph(id="diag-trend", config={"displaylogo": False, "responsive": True}, style={"height": "360px"}),
 
-                ], className="mh-card"),
+                ], className="mh-card trend-card"),
                 html.Div([
                     dbc.InputGroup([
                         dbc.InputGroupText("Speed:"),
@@ -172,8 +176,8 @@ def page():
                 html.Small(" The Baseline health agent compares new readings with it.", className="text-muted"),
                 html.Div(id="baseline-result", className="mt-2"),
             ], lg=9),
-        ], className="g-3"),
-    ])
+        ], className="g-3 analysis-columns"),
+    ], className="analysis-workspace")
 
 
 def analysis_overlay():
@@ -251,7 +255,8 @@ def trend_figure(series, captures, selected_ms, logy=False):
         figure.add_vline(x=moment, line=dict(color="#2a7fd4", width=1.5, dash="dash"))
         figure.add_annotation(x=moment, y=1, yref="paper", text=f"▼ {moment:%d/%m/%Y %H:%M:%S}", showarrow=False,
                               yanchor="bottom", font=dict(size=11, color="#2a7fd4"))
-    figure.update_layout(template="plotly_white", height=220, margin=dict(l=50, r=50, t=26, b=10),
+    figure.update_layout(template="plotly_white", height=360, margin=dict(l=60, r=60, t=40, b=36),
+                         font=dict(family="Segoe UI, sans-serif", color="#10131d"), plot_bgcolor="#f7f7f8",
                          hovermode="x unified", showlegend=False, clickmode="event", **layout)
     return figure
 
@@ -430,11 +435,12 @@ def register(app, get_connection, data_folder, get_live=None):
         return json.dumps([gid, ch]) if gid and ch else None
 
     @app.callback([Output("diag-breadcrumb", "children"), Output("diag-channel-name", "children"),
-                   Output("diag-overall", "children"), Output("diag-status", "children")],
+                   Output("diag-overall", "children"), Output("diag-status", "children"),
+                   Output("diag-components", "children")],
                   [Input("diag-channel", "data"), Input("diag-metrics", "value")])
     def diag_overview(channel, metrics):
         if not channel:
-            return None, None, html.Small("Waiting for the first VDS message.", className="text-muted"), None
+            return None, None, html.Small("Waiting for the first VDS message.", className="text-muted"), None, None
         gid, ch = json.loads(channel)
         with closing(get_connection()) as conn:
             asset = historian.asset_settings(conn, gid, ch)
@@ -462,16 +468,27 @@ def register(app, get_connection, data_folder, get_live=None):
                                                  className="overall-cell" + (" active" if active else "")) if value
                                      else html.Span("—", className="text-muted")))
             rows.append(html.Tr(cells))
-        head = html.Thead(html.Tr([html.Th("Overall")] + [html.Th([html.Span(className="tree-dot ok me-1"), f"CH{c}"])
-                                                          for c in channels]))
+        head = html.Thead(html.Tr([html.Th("Overall")] + [html.Th([
+            html.Span(className="tree-dot " + ("ok" if c["fresh"] else "off") + " me-1"), f"CH{c['ch']}"])
+            for c in item["channels"]]))
         table = dbc.Table([head, html.Tbody(rows)], size="sm", borderless=True, className="mb-0 overall-table") if rows \
             else html.Small("No overall readings yet.", className="text-muted")
         tone = {"alert": "status-alert", "warning": "status-warning", "normal": "status-fresh"}.get(severity, "status-unknown")
         status = html.Span(["Alarm: ", severity.capitalize()], className=f"status-pill {tone}", title="Alarm state of this channel")
         header = html.Span([html.I(className="fas fa-check-circle me-1 text-muted"), html.Strong(gid, title="Device serial number"),
                             html.Span(f"  {name}", className="text-muted")])
-        return (breadcrumb, header,
-                table, status)
+        selected = next((c for c in item["channels"] if c["ch"] == ch), {})
+        component = html.Div([
+            html.Div([html.Small("ASSET", className="component-eyebrow"),
+                      html.H2(asset.get("machine") or gid),
+                      html.Span(asset.get("site") or "Site not assigned", className="text-muted")]),
+            html.A([html.Strong([html.Span(className="tree-dot " + ("ok" if selected.get("fresh") else "off")), " Component"]),
+                    html.Div(gid, className="component-serial"),
+                    html.Small(" / ".join(p for p in (asset.get("location"), asset.get("direction")) if p) or f"CH{ch}"),
+                    html.Span("View overall readings", className="component-link")],
+                   href="#diag-overall", className="component-card"),
+        ], className="component-summary")
+        return (breadcrumb, header, table, status, component)
 
     @app.callback([Output("diag-axis", "value", allow_duplicate=True), Output("diag-metrics", "value")],
                   Input({"type": "diag-cell", "ch": ALL, "metric": ALL}, "n_clicks"), State("diag-metrics", "value"),

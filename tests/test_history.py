@@ -195,6 +195,18 @@ class HistoryPageTests(unittest.TestCase):
             self.assertIn(part, crumbs)
         self.assertLess(crumbs.index("Pump P-1"), crumbs.index("GW1"))
         self.assertIn("1.47", json.dumps(overview["diag-overall"]))
+        component = json.dumps(overview["diag-components"])
+        for part in ("Pump P-1", "Plant A", "GW1", "Motor DE", "radial"):
+            self.assertIn(part, component)
+        self.assertIn("tree-dot off", component, "a channel with no capture time must not look fresh")
+        self.assertIn("tree-dot off", json.dumps(overview["diag-overall"]))
+        with closing(app.get_db_connection()) as conn, conn:
+            conn.execute("UPDATE channel_state SET state=? WHERE gateway_id=? AND channel=?",
+                         (json.dumps({"rpm": 1480, "timestamp_ms": time.time() * 1000}), "GW1", "1"))
+        fresh = self.request("diag_overview", [self.channel(), {"id": "diag-metrics", "property": "value",
+                                                               "value": ["Velocity"]}], viewer=True)
+        self.assertIn("tree-dot ok", json.dumps(fresh["diag-components"]))
+        self.assertIn("tree-dot ok", json.dumps(fresh["diag-overall"]))
         pick = self.request("diag_tree_pick", [[{"id": {"type": "diag-tree", "gid": "GW1", "ch": "1"},
                                                  "property": "n_clicks", "value": 1}]],
                             changed=['{"ch":"1","gid":"GW1","type":"diag-tree"}.n_clicks'])

@@ -1000,6 +1000,11 @@ app = Dash(__name__,
             assets_folder='assets') 
 
 app.title = "VDS-to-Dashboard"
+try:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION"), encoding="utf-8") as _f:
+        APP_VERSION = _f.read().strip()
+except OSError:
+    APP_VERSION = ""
 
 @app.server.get('/healthz')
 def healthcheck():
@@ -1211,7 +1216,11 @@ header = dbc.Navbar(
     dbc.Container(
         [
             dbc.Button(html.I(className="fas fa-bars"), id="sidebar-toggle-btn", color="light", outline=True, n_clicks=0, className="me-2"),
-            html.A("VDS-to-Dashboard", href="#", style={"textDecoration": "none", "color": "white", "fontSize": "1.25rem"})
+            html.A([html.Span("V", className="brand-mark"), html.Span(["VDS-to-Dashboard", html.Small("VIBRATION ANALYTICS")])],
+                   href="/", className="dashboard-brand"),
+            html.Span("Machine condition monitoring", className="header-context"),
+            *([html.Span(f"v{APP_VERSION}", className="version-badge", title="Dashboard version")] if APP_VERSION else []),
+            html.A([html.I(className="fas fa-wave-square me-2"), "Analyze"], href="/diagnostics", className="header-analyze")
         ], fluid=True
     ), color="dark", dark=True, fixed="top" 
 )

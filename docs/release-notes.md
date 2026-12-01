@@ -1,3 +1,13 @@
+## VDS-to-Dashboard 2.0.0
+
+**New look.** Dark top bar and side menu with a teal accent, rounder cards and the
+dashboard version in the header. All 1.x pages, settings and data are unchanged, and
+updating keeps `.env`, the database, recordings, backups and the AI's learning.
+
+**Analysis page.** An Analyze button in the top bar, an asset card (machine, site,
+serial number, sensor position, live dot), overall values open by default with a live
+dot per channel, and a larger trend with an Expand trend button (Esc to close).
+
 ## VDS-to-Dashboard 1.2.0
 
 **Plug and play.** A VDS130 that publishes for the first time waits on the new

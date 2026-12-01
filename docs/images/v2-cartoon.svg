@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 360" role="img" aria-label="Cartoon: a pump motor with a VDS130 sensor sends vibration over Wi-Fi to a friendly dashboard screen that says All good">
+  <title>VDS-to-Dashboard 2.0 cartoon</title>
+  <rect width="900" height="360" rx="28" fill="#eef2f7"/>
+  <!-- floor -->
+  <path d="M30 300 Q450 286 870 300" stroke="#94a3b8" stroke-width="4" fill="none" stroke-linecap="round"/>
+
+  <!-- motor with a face -->
+  <g stroke="#0f172a" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="70" y="150" width="210" height="120" rx="26" fill="#5eead4"/>
+    <rect x="280" y="190" width="70" height="40" rx="10" fill="#cbd5e1"/>
+    <rect x="95" y="268" width="50" height="30" rx="6" fill="#64748b"/>
+    <rect x="205" y="268" width="50" height="30" rx="6" fill="#64748b"/>
+    <line x1="110" y1="170" x2="110" y2="250"/><line x1="140" y1="170" x2="140" y2="250"/>
+    <!-- face -->
+    <circle cx="200" cy="200" r="7" fill="#0f172a"/><circle cx="240" cy="200" r="7" fill="#0f172a"/>
+    <path d="M198 228 Q220 246 242 228" fill="none"/>
+    <!-- sensor on top -->
+    <rect x="165" y="112" width="36" height="40" rx="8" fill="#f59e0b"/>
+    <line x1="183" y1="112" x2="183" y2="88"/>
+  </g>
+  <!-- shake lines -->
+  <g stroke="#0f8f86" stroke-width="4" fill="none" stroke-linecap="round">
+    <path d="M52 175 q-10 12 0 24"/><path d="M38 168 q-14 20 0 38"/>
+    <path d="M300 150 q10 -10 22 -4"/>
+  </g>
+  <text x="210" y="138" font-family="Segoe UI, sans-serif" font-size="15" font-weight="700" fill="#0f172a">VDS130</text>
+
+  <!-- wifi waves to screen -->
+  <g stroke="#3b82f6" stroke-width="5" fill="none" stroke-linecap="round">
+    <path d="M200 78 q40 -30 80 0"/><path d="M215 62 q25 -18 50 0" opacity=".6"/>
+  </g>
+  <path d="M300 70 C 400 20, 480 40, 540 100" stroke="#3b82f6" stroke-width="4" stroke-dasharray="4 12" fill="none" stroke-linecap="round"/>
+  <text x="365" y="40" font-family="Segoe UI, sans-serif" font-size="16" font-weight="700" fill="#1d4ed8">MQTT</text>
+
+  <!-- dashboard screen with a face -->
+  <g stroke="#0f172a" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="530" y="90" width="300" height="190" rx="22" fill="#0b1324"/>
+    <rect x="550" y="110" width="260" height="130" rx="12" fill="#121c33" stroke="#334155" stroke-width="3"/>
+    <rect x="655" y="280" width="50" height="22" fill="#64748b"/>
+    <rect x="620" y="300" width="120" height="10" rx="5" fill="#64748b"/>
+  </g>
+  <!-- chart line on screen -->
+  <polyline points="565,200 595,192 620,202 650,188 675,198 705,186 735,196 765,189 795,194" fill="none" stroke="#14b8a6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- screen eyes and smile -->
+  <circle cx="640" cy="135" r="6" fill="#f8fafc"/><circle cx="720" cy="135" r="6" fill="#f8fafc"/>
+  <path d="M660 150 q20 14 40 0" stroke="#f8fafc" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <!-- speech bubble -->
+  <g>
+    <rect x="700" y="22" width="170" height="54" rx="18" fill="#fff" stroke="#0f172a" stroke-width="4"/>
+    <path d="M745 76 l-6 20 l24 -20" fill="#fff" stroke="#0f172a" stroke-width="4" stroke-linejoin="round"/>
+    <text x="785" y="56" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="20" font-weight="800" fill="#0f766e">All good! ✓</text>
+  </g>
+  <!-- version tag -->
+  <rect x="560" y="252" width="62" height="22" rx="11" fill="#14b8a633" stroke="#14b8a6" stroke-width="2"/>
+  <text x="591" y="268" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="800" fill="#5eead4">v2.0</text>
+</svg>
