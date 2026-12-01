@@ -18,7 +18,99 @@ when something changes.
 
 ![Home in 2.0: dark menu and top bar, unit, sensor and alarm counts at a glance](docs/images/v2-home.png)
 
-## What's new in 2.0
+## How it connects: from vibration to the brain
+
+```mermaid
+flowchart LR
+    subgraph Plant["🏭 Your machine"]
+        S1["📳 Accelerometer<br/>drive end"]
+        S2["📳 Accelerometer<br/>non-drive end"]
+        S3["📳 Accelerometers<br/>pump / fan"]
+        T["⏱️ Speed sensor<br/>(tachometer)"]
+    end
+    subgraph VDS["📦 Wilcoxon VDS130"]
+        V["Reads 4 channels + speed<br/>RMS, peak, spectrum, waveform"]
+    end
+    subgraph Brain["🧠 VDS-to-Dashboard 2.0 (the brain)"]
+        I["Check every message"] --> DB[("SQLite<br/>history")]
+        DB --> AL["🔔 Alarms +<br/>Health agents"]
+        DB --> AN["📈 Analysis<br/>trend, spectrum, waveform"]
+        DB --> AI["🤖 AI advisor<br/>(IRIV Edge AI)"]
+    end
+    S1 & S2 & S3 & T -->|"vibration signal"| V
+    V -->|"MQTT (Wi-Fi / Ethernet)"| B["📡 MQTT broker"] --> I
+    AN --> UI["💻 Browser / 📱 phone"]
+    AL --> UI
+    AI -->|"plain-language findings"| UI
+    Brain -->|"Modbus TCP / OPC UA"| PLC["🏗️ PLC / SCADA"]
+    Brain -->|"daily report + backup"| R["📄 Reports"]
+```
+
+1. **Sensors** on the machine feel the vibration; a speed sensor counts the turns.
+2. The **Wilcoxon VDS130** turns that into readings (RMS, peak, spectrum, waveform)
+   and publishes them over **MQTT**.
+3. **VDS-to-Dashboard** is the brain: it checks and stores every reading, raises
+   alarms, draws the analysis, and on an IRIV Edge AI learns the machine and explains
+   changes in plain words. It only advises; it never controls the machine.
+
+## Everything V2.0 can do
+
+```mermaid
+mindmap
+  root((VDS-to-Dashboard 2.0))
+    Live
+      Home card per channel
+      Units, sensors, alarms count
+      Speed RPM card
+      Works on a phone
+    Analysis
+      Trend of 6 readings
+      Spectrum Hz and CPM
+      Bearing fault lines BPFO BPFI BSF FTF
+      Waveform, impacts, orbit, zoom
+      Waterfall and CSV
+    Alarms
+      Thresholds per channel
+      Hysteresis and persistence
+      Acknowledge events
+      Health agents
+    Data
+      SQLite history
+      Daily reports
+      Verified backups
+      Retention control
+    Connect
+      MQTT in
+      Modbus TCP out
+      OPC UA out
+      Plug and play VDS130
+    AI on IRIV Edge
+      Learns normal
+      Plain-language findings
+      Compares sensors on a machine
+      Hailo HAT neural check
+    New in 2.0
+      New dark look
+      Analyze button
+      Asset card
+      Expand trend
+```
+
+| Area | What it does |
+| --- | --- |
+| **Plug and play** | A new VDS130 appears on the VDS130 page; click **Allow** and it runs. |
+| **Home** | Live card per channel: velocity, acceleration, status (fresh, stale, warning, alert), speed, AI status. |
+| **Analysis** | Trend, spectrum (acceleration, velocity, envelope) with bearing defect lines, waveform with turn markers and impact finder, orbit, waterfall, CSV. |
+| **Alarms** | Per-channel thresholds with hysteresis and persistence; events kept and acknowledged. |
+| **Health agents** | Connectivity, stale sensors, data quality, disk space, baseline changes. |
+| **History and reports** | History Explorer with CSV export, daily reports, verified database backups. |
+| **PLC / SCADA** | Modbus TCP and OPC UA with values, data age, validity and communication status. |
+| **Settings** | Device, MQTT, Ethernet, Modbus TCP, OPC UA, Data storage, Database & files, Debug log. |
+| **Users** | Administrator and read-only viewer; viewers cannot change settings or delete data. |
+| **AI (IRIV Edge AI)** | Learns each machine's normal, explains findings in plain words, learns from your feedback, Hailo AI HAT+ second opinion. |
+| **Install and update** | One-line install on 64-bit Linux, one-command update that keeps your data. |
+
+### New in 2.0
 
 - **New look.** Dark top bar and menu, a teal accent, rounder cards and the version
   number in the header. Every page and feature from 1.x is still there.
@@ -26,26 +118,15 @@ when something changes.
 - **Asset card on the analysis page.** The machine, site, sensor serial number and
   position, with a green or red dot that shows whether the channel is live.
 - **Overall values open by default**, with a live dot per channel.
-- **Bigger trend** (360 px) with an **Expand trend** button for full-screen viewing
-  (Esc to close).
+- **Bigger trend** with an **Expand trend** button for full-screen viewing (Esc to close).
 
 ![Analysis in 2.0: asset card, overall values for every channel, trend chips](docs/images/v2-analysis.png)
-
-```mermaid
-flowchart LR
-    M["Machine<br/>(motor, pump, fan)"] -->|vibration| V["VDS130"]
-    V -->|MQTT| D["VDS-to-Dashboard 2.0"]
-    D --> H["Home<br/>live cards"]
-    D --> A["Analyze<br/>trend, spectrum, waveform"]
-    D --> L["Alarms and<br/>Health agents"]
-    D --> P["Modbus TCP / OPC UA<br/>to PLC / SCADA"]
-    D -. "IRIV Edge AI only" .-> AI["AI advisor<br/>plain-language findings"]
-```
 
 <sub>All screenshots use synthetic data from the built-in demo, not measurements from production equipment.</sub>
 
 ## Contents
 
+- [How it connects](#how-it-connects-from-vibration-to-the-brain) · [Everything V2.0 can do](#everything-v20-can-do)
 - [Quick start](#quick-start) · [Update](#update-in-one-command) · [Connect a VDS130](#connect-a-vds130-plug-and-play)
 - [What you get](#what-you-get) · [AI on the IRIV Edge AI](#ai-on-the-cytron-iriv-edge-ai) · [How it works](#how-it-works)
 - [Data and storage](#data-and-storage) · [Settings reference](#settings-reference) · [Development](#development)
